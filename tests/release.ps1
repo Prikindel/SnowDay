@@ -4,6 +4,16 @@ $root = Join-Path $env:RUNNER_TEMP 'SnowDay test'
 New-Item -ItemType Directory -Path $root -Force | Out-Null
 $exe = Join-Path $root 'SnowDay.exe'
 Copy-Item 'dist/SnowDay.exe' $exe
+$version = (Get-Item -LiteralPath $exe).VersionInfo
+if ($version.ProductName -cne 'SnowDay' -or $version.OriginalFilename -cne 'SnowDay.exe' -or
+    $version.ProductVersion -notmatch '^\d+\.\d+\.\d+$' -or $version.FileVersion -ne $version.ProductVersion) {
+    throw 'Unexpected SnowDay executable metadata'
+}
+if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cne "v$($version.ProductVersion)") {
+    throw 'The release tag must match the executable product version'
+}
+Write-Output "Verified $($version.OriginalFilename) version $($version.ProductVersion)"
+
 $ini = Join-Path $root 'SnowDay.ini'
 $today = Get-Date -Format 'yyyyMMdd'
 @"

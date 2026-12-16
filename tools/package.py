@@ -11,6 +11,8 @@ guide = (root / 'README.md').read_text(encoding='utf-8').split('## Сборка'
 guide = guide.replace('# ', '').replace('**', '').replace(chr(96), '').replace('\n', '\r\n')
 with ZipFile(archive, 'w', compression=ZIP_DEFLATED, compresslevel=9) as z:
     z.write(exe, 'SnowDay/SnowDay.exe')
+    for doc in ('LICENSE', 'SIGNING.md', 'PRIVACY.md'):
+        z.write(root / doc, 'SnowDay/' + doc)
     z.writestr('SnowDay/README.txt',guide.replace('#','').encode('utf-8-sig'))
     z.writestr('SnowDay/music/', b'')
 with ZipFile(archive) as z:
