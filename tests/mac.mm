@@ -128,6 +128,15 @@ static void checkAudio(NSData *bank) {
         assert(snow.ignoresMouseEvents && !snow.opaque && NSEqualRects(snow.frame,screen.frame));
         assert(snow.contentView.layer.sublayers.count >= 30);
         assert([snow.contentView.layer.sublayers.firstObject animationForKey:@"fall"]);
+        for (CALayer *flake in snow.contentView.layer.sublayers) {
+            CABasicAnimation *turn = (CABasicAnimation *)[flake animationForKey:@"turn"];
+            if (!turn) continue; // Only the two largest flake types rotate.
+            double angle = [turn.toValue doubleValue] - [turn.fromValue doubleValue];
+            assert(std::abs(std::abs(angle) - 2*M_PI) < 1e-5);
+            // Inspect the installed animation, including Core Animation's duration fallback.
+            double speed = std::abs(angle) / turn.duration;
+            assert(speed >= .16 - 1e-6 && speed <= .58 + 1e-6);
+        }
         printf("Offscreen snow: %lu layers, click-through OK\n",(unsigned long)snow.contentView.layer.sublayers.count);
     }
     assert([menu itemWithTitle:@"Включить снежинки без звука"].action==@selector(toggleSnow:));

@@ -6,7 +6,7 @@
     <key>CFBundleDisplayName</key><string>SnowDay</string>
     <key>CFBundleIdentifier</key><string>io.github.prikindel.SnowDay</string>
     <key>CFBundleExecutable</key><string>SnowDay</string>
-    <key>CFBundleVersion</key><string>6</string>
+    <key>CFBundleVersion</key><string>7</string>
     <key>CFBundleShortVersionString</key><string>1.1.0</string>
     <key>CFBundleDevelopmentRegion</key><string>ru</string>
     <key>CFBundleIconFile</key><string>SnowDay.icns</string>

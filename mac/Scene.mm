@@ -156,8 +156,9 @@ static id makeSprite(const snow::Sprite &sprite) {
         if (f.type>=3) {
             CABasicAnimation *turn = [CABasicAnimation animationWithKeyPath:@"transform.rotation"];
             turn.fromValue = @(f.phase);
-            turn.toValue = @(f.phase+2*M_PI);
-            turn.duration = 2*M_PI/f.spin;
+            // The angle sets the direction. Core Animation replaces negative durations with its default.
+            turn.toValue = @(f.phase + std::copysign(2*M_PI, f.spin));
+            turn.duration = 2*M_PI / std::abs(f.spin);
             turn.repeatCount = HUGE_VALF;
             [flake addAnimation:turn forKey:@"turn"];
         }
