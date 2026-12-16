@@ -12,5 +12,5 @@ call "%VSROOT%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
 :build
 if not exist dist mkdir dist
 rc /nologo /fo dist\snowday.res snowday.rc || exit /b 1
-cl /nologo /O2 /MT /utf-8 /TC /Fodist\audio.obj third_party\miniaudio\audio.c || exit /b 1
+cl /nologo /c /O2 /MT /utf-8 /TC /Fodist\audio.obj third_party\miniaudio\audio.c || exit /b 1
 cl /nologo /Ithird_party\miniaudio /std:c++17 /EHsc /O2 /MT /utf-8 /DUNICODE /D_UNICODE /DNOMINMAX /Fodist\main.obj /Fedist\SnowDay.exe src\main.cpp dist\audio.obj dist\snowday.res /link /SUBSYSTEM:WINDOWS /MANIFEST:NO user32.lib gdi32.lib shell32.lib ole32.lib uuid.lib winmm.lib comctl32.lib || exit /b 1
