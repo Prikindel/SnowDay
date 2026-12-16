@@ -1,0 +1,41 @@
+name: Check Windows release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release tag
+        required: true
+        default: v1.0.0
+      sha256:
+        description: Expected SHA-256 of SnowDay.exe
+        required: true
+        default: 2413b62a88d04bf7f5ae99cc66fa1399f0fa81679db47fc5fbf31529d8736689
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: windows-2022
+    timeout-minutes: 5
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test calendar, audio and graphics
+        run: |
+          g++ -std=c++17 -O2 tests/check.cpp -o check.exe
+          ./check.exe
+      - name: Check published executable on Windows
+        env:
+          VERSION: ${{ inputs.version }}
+          EXPECTED: ${{ inputs.sha256 }}
+        run: |
+          [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$EXPECTED" =~ ^[a-fA-F0-9]{64}$ ]]
+          mkdir -p dist
+          curl --fail --location --retry 3 "https://github.com/$GITHUB_REPOSITORY/releases/download/$VERSION/SnowDay.exe" -o dist/SnowDay.exe
+          printf '%s  dist/SnowDay.exe\n' "$EXPECTED" | sha256sum --check
+          pwsh -NoProfile -File tests/release.ps1
