@@ -30,8 +30,23 @@ $duplicate = Start-Process -FilePath $exe -ArgumentList '--startup' -PassThru
 if (-not $duplicate.WaitForExit(5000) -or $duplicate.ExitCode -ne 0) {
     throw 'The daily startup guard did not exit cleanly'
 }
+if ([version]$version.ProductVersion -ge [version]'1.1.0') {
+    $panel = Start-Process -FilePath $exe -PassThru
+    try {
+        $limit = (Get-Date).AddSeconds(12)
+        do {
+            Start-Sleep -Milliseconds 200
+            $panel.Refresh()
+        } while (!$panel.HasExited -and !$panel.MainWindowHandle -and (Get-Date) -lt $limit)
+        if ($panel.HasExited -or $panel.MainWindowTitle -ne 'SnowDay') { throw 'Player did not open on manual launch' }
+        if (!$panel.CloseMainWindow() -or !$panel.WaitForExit(5000) -or $panel.ExitCode -ne 0) { throw 'Player close failed' }
+        Write-Output 'Manual player launch and close OK'
+    } finally {
+        if (!$panel.HasExited) { $panel.Kill() }
+    }
+}
 $watch = [Diagnostics.Stopwatch]::StartNew()
-$app = Start-Process -FilePath $exe -PassThru
+$app = Start-Process -FilePath $exe -ArgumentList '--show' -PassThru
 $memory = @()
 $cpu = 0
 while (-not $app.WaitForExit(500)) {

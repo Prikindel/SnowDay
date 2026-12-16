@@ -1,0 +1,178 @@
+#import "Scene.h"
+#import <QuartzCore/QuartzCore.h>
+#include "../src/snow.h"
+
+namespace {
+NSColor *rgb(int c, CGFloat alpha = 1) {
+    return [NSColor colorWithSRGBRed:((c >> 16) & 255) / 255.0 green:((c >> 8) & 255) / 255.0
+                              blue:(c & 255) / 255.0 alpha:alpha];
+}
+void polygon(NSColor *color, std::initializer_list<NSPoint> points) {
+    NSBezierPath *path = [NSBezierPath bezierPath];
+    [path moveToPoint:*points.begin()];
+    for (auto pt : points) [path lineToPoint:pt];
+    [path closePath];
+    [color setFill];
+    [path fill];
+}
+void pine(CGFloat x, CGFloat y, CGFloat h, NSColor *color) {
+    for (int i = 0; i < 4; ++i) {
+        CGFloat r = h * (.10 + .05 * i), t = y + h * (1 - .18 * i);
+        polygon(color, {{x,t},{x+r,t-.42*h},{x,t-.36*h},{x-r,t-.42*h}});
+    }
+}
+void disc(CGFloat x, CGFloat y, CGFloat r, NSColor *color) {
+    [color setFill];
+    [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(x-r,y-r,2*r,2*r)] fill];
+}
+}
+
+@implementation WinterView
+- (void)drawRect:(NSRect)dirty {
+    [rgb(0x101c2c) setFill];
+    NSRectFill(dirty);
+    NSRect sky = NSMakeRect(0,350,648,180);
+    if (NSIntersectsRect(sky, dirty)) {
+        [NSGraphicsContext saveGraphicsState];
+        NSRectClip(sky);
+        NSGradient *air = [[NSGradient alloc] initWithColors:@[rgb(0x172b50),rgb(0x295880),rgb(0x6bb2c1)]];
+        [air drawInRect:sky angle:-78];
+        uint32_t seed = 43;
+        auto random = [&seed]() { seed = seed * 1664525u + 1013904223u; return (seed >> 8) / 16777216.; };
+        for (int i=0; i<137; i++) {
+            double x = random()*648, y = 365+random()*165;
+            disc(x,y,.4+random()*.8,rgb(0xe4f8ff,.22+random()*.64));
+        }
+        for (int i=1; i<=5; ++i) disc(517,465,23+i*6,rgb(0xffe6a3,.038));
+        disc(517,465,22,rgb(0xffedc2));
+        polygon(rgb(0x789db4),{{156,350},{315,400},{360,390},{445,444},{555,383},{610,426},{670,380},{670,350}});
+        polygon(rgb(0xc0e4ea),{{377,401},{445,444},{492,418},{447,430},{437,424},{430,426}});
+        polygon(rgb(0x507495),{{445,444},{559,382},{479,390},{464,412},{448,424},{463,422}});
+        polygon(rgb(0x36587b),{{0,350},{172,366},{312,400},{372,382},{410,394},{515,370},{649,425},{649,350}});
+        for (int i=0; i<92; i++) {
+            CGFloat x = 225+random()*430;
+            pine(x,355+std::sin(x*.024)*10+(x-225)*.042,14+random()*24,rgb(0x254362));
+        }
+        polygon(rgb(0x254362),{{0,333},{0,368},{158,358},{327,366},{456,366},{590,390},{648,391},{648,333}});
+        polygon(rgb(0x87b7cc),{{258,350},{373,373},{459,381},{521,385},{610,375},{638,350}});
+        // A small cabin on the hillside.
+        polygon(rgb(0x1d344c),{{448,378},{448,394},{465,410},{498,410},{512,394},{512,378}});
+        polygon(rgb(0x416486),{{465,410},{498,410},{513,394},{480,394}});
+        polygon(rgb(0xd3ecf1),{{441,393},{463,414},{500,414},{517,393},{510,394},{496,407},{466,407},{448,391}});
+        for (int x : {454,462,486,499}) {
+            [rgb(0xffcb76) setFill];
+            NSRectFill(NSMakeRect(x,383,5,8));
+            disc(x+2,386,7,rgb(0xffd26c,.1));
+        }
+        NSColor *near = rgb(0x142a43);
+        for (auto pos : {NSMakePoint(354,56),NSMakePoint(400,42),NSMakePoint(554,70),
+                         NSMakePoint(580,50),NSMakePoint(624,113),NSMakePoint(596,88)})
+            pine(pos.x,358,pos.y,near);
+        polygon(near,{{0,325},{0,375},{145,361},{263,355},{390,366},{493,356},{598,380},{648,374},{648,325}});
+        NSGradient *shade = [[NSGradient alloc] initWithStartingColor:rgb(0x101c2c,.62) endingColor:rgb(0x101c2c,0)];
+        [shade drawInRect:NSMakeRect(0,350,415,180) angle:0];
+        NSGradient *ground = [[NSGradient alloc] initWithStartingColor:rgb(0x101c2c) endingColor:rgb(0x101c2c,0)];
+        [ground drawInRect:NSMakeRect(0,350,648,47) angle:90];
+        for (int i=0; i<35; i++) {
+            double x = random()*648, y = 365+random()*145;
+            if (x>304 || y>480) disc(x,y,random()*1.7+.8,rgb(0xffffff,.52));
+        }
+        [NSGraphicsContext restoreGraphicsState];
+    }
+    for (CGFloat y : {260.,174.}) {
+        NSBezierPath *row = [NSBezierPath bezierPathWithRoundedRect:NSMakeRect(28,y,592,77) xRadius:16 yRadius:16];
+        [rgb(0x1b2c42) setFill];
+        [row fill];
+        [rgb(0xb6d8ff,.11) setStroke];
+        [row stroke];
+    }
+}
+@end
+
+// Bitmaps are shared across flakes. Core Animation moves the small layers
+// directly, without allocating or redrawing a screen-sized image each frame.
+static id makeSprite(const snow::Sprite &sprite) {
+    size_t s = sprite.radius*2+1;
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGContextRef ctx = CGBitmapContextCreate(nullptr,s,s,8,s*4,space,
+        kCGBitmapByteOrder32Little | (uint32_t)kCGImageAlphaPremultipliedFirst);
+    CGColorSpaceRelease(space);
+    auto *pixels = static_cast<uint32_t *>(CGBitmapContextGetData(ctx));
+    for (size_t i=0; i<s*s; ++i) {
+        uint32_t a = sprite.alpha[i];
+        pixels[i] = (a<<24) | ((a*233/255)<<16) | ((a*247/255)<<8) | a;
+    }
+    CGImageRef image = CGBitmapContextCreateImage(ctx);
+    CGContextRelease(ctx);
+    return CFBridgingRelease(image);
+}
+
+@implementation SnowWindow
+- (instancetype)initOnScreen:(NSScreen *)screen intensity:(int)intensity duration:(double)seconds {
+    NSRect bounds = screen.frame;
+    self = [super initWithContentRect:bounds styleMask:NSWindowStyleMaskBorderless
+                              backing:NSBackingStoreBuffered defer:NO];
+    if (!self) return nil;
+    self.backgroundColor = NSColor.clearColor;
+    self.opaque = NO;
+    self.hasShadow = NO;
+    self.ignoresMouseEvents = YES;
+    self.releasedWhenClosed = NO;
+    self.level = NSStatusWindowLevel - 1;
+    self.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces |
+        NSWindowCollectionBehaviorStationary | NSWindowCollectionBehaviorIgnoresCycle |
+        NSWindowCollectionBehaviorFullScreenAuxiliary;
+    self.animationBehavior = NSWindowAnimationBehaviorNone;
+    self.contentView.wantsLayer = YES;
+    CALayer *root = self.contentView.layer;
+    root.masksToBounds = YES;
+    snow::Field field;
+    field.reset(bounds.size.width,bounds.size.height,intensity,arc4random());
+    id images[5];
+    for (int t = 0; t < 5; ++t) images[t] = makeSprite(field.sprites[t][0]);
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    for (const auto &f : field.flakes) {
+        CALayer *flake = [CALayer layer];
+        int side = 2*field.sprites[f.type][0].radius+1;
+        flake.bounds = CGRectMake(0,0,side,side);
+        flake.contents = images[f.type];
+        flake.opacity = f.light;
+        [root addSublayer:flake];
+        CAKeyframeAnimation *fall = [CAKeyframeAnimation animationWithKeyPath:@"position"];
+        double height = field.height + 64.;
+        fall.duration = height/f.speed;
+        fall.timeOffset = (f.y+32)/f.speed;
+        fall.repeatCount = HUGE_VALF;
+        NSMutableArray *points = [NSMutableArray array];
+        for (int k = 0; k<=48; ++k) {
+            double t = k/48.0 * fall.duration;
+            double x = f.x+f.sway*std::sin(f.phase+t*(.8+f.spin*.34))+field.scale*22*std::sin(t*.41);
+            double y = field.height+32-height*k/48.0;
+            [points addObject:[NSValue valueWithPoint:NSMakePoint(x,y)]];
+        }
+        fall.values = points;
+        [flake addAnimation:fall forKey:@"fall"];
+        if (f.type>=3) {
+            CABasicAnimation *turn = [CABasicAnimation animationWithKeyPath:@"transform.rotation"];
+            turn.fromValue = @(f.phase);
+            turn.toValue = @(f.phase+2*M_PI);
+            turn.duration = 2*M_PI/f.spin;
+            turn.repeatCount = HUGE_VALF;
+            [flake addAnimation:turn forKey:@"turn"];
+        }
+    }
+    // A zero duration means continuous snow. Only timed greetings fade out.
+    if (seconds > 0) {
+        CAKeyframeAnimation *fade = [CAKeyframeAnimation animationWithKeyPath:@"opacity"];
+        fade.values = @[@0,@1,@1,@0];
+        fade.keyTimes = @[@0,@(std::min(.2,1./seconds)),@(std::max(.7,1.-1.9/seconds)),@1];
+        fade.duration = seconds;
+        fade.removedOnCompletion = NO;
+        fade.fillMode = kCAFillModeForwards;
+        [root addAnimation:fade forKey:@"fade"];
+    }
+    [CATransaction commit];
+    return self;
+}
+@end

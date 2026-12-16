@@ -1,6 +1,7 @@
 #include "settings.h"
 #include "overlay.h"
 #include "player.h"
+#include "panel.h"
 #include <shellapi.h>
 #include <cwchar>
 
@@ -10,7 +11,7 @@ constexpr UINT trayEvent=WM_APP+10, showMenu=WM_APP+11;
 constexpr wchar_t hostClass[]=L"SnowDay.Host.v1";
 enum Command {
     Snow=1, MusicOn, Voice, Again, Next, Folder, AutoRun, Quiet, Close, Uninstall,
-    Level=30, Duration=40, Volume=50
+    OpenPlayer, StartShow, OnlySnow, Level=30, Duration=40, Volume=50
 };
 constexpr int durations[]={15,30,60,180,0};
 constexpr int volumes[]={0,15,30,55,75,100};
@@ -24,6 +25,9 @@ struct App {
     Settings prefs;
     Screens screens;
     Player player;
+    bool onlySnow=false;  // A session toggle, never written to the INI file.
+    Panel panel{prefs,player.library,onlySnow};
+    bool manual=false;
     Date today=localDate();
     HWND host=nullptr;
     UINT taskbarCreated=0;
@@ -51,12 +55,18 @@ struct App {
         if (!prefs.load()) return false;
         if (automatic && !today.shouldGreet(prefs.last,prefs.skipped)) return false;
         folder=prefs.dir+L"\\music";
+        manual=!automatic;
+        int source=std::clamp(prefs.read(L"Source",0),0,2);
+#ifdef SNOWDAY_PERSONAL
+        if (automatic && (today.newYear() || (today.month==12 && today.day==31))) source=Library::Songs;
+#endif
+        chooseToday(source);
         if (!automatic && prefs.first) {
             int reply=MessageBoxW(nullptr,
                 L"Включить поздравление при входе в Windows?\n\n"
                 L"С 1 декабря по 1 января SnowDay будет запускаться раз в день и закрываться через минуту. "
                 L"Музыку, снег и автозапуск можно выключить через снежинку рядом с часами.\n\n"
-                L"«Нет» — только ручной запуск. Поздравление начнётся сразу.",
+                L"При входе плеер не откроется. Сейчас откроется окно для прослушивания и настройки.",
                 L"SnowDay  ·  Первый запуск",MB_YESNO|MB_ICONINFORMATION|MB_SETFOREGROUND);
             if (save() && reply==IDYES) startup(true);
         }
@@ -76,17 +86,65 @@ struct App {
     void setDuration() {
         player.mix.end=int64_t(prefs.seconds)*rate;
     }
-    void begin() {
+    void stopGreeting() {
+        if (!running) return;
+        running=false;
+        player.stop();
+        if (!onlySnow) {
+            KillTimer(host,1);
+            screens.all.clear();
+        }
+    }
+    void toggleOnlySnow() {
+        stopGreeting();
+        manual=true;
+        if (!onlySnow) panel.hide();
+        else panel.stop();
+        onlySnow=!onlySnow;
+        if (onlySnow) {
+            screens.refresh(true,prefs.intensity);
+            start=GetTickCount64();
+            if (screens.all.empty() || !SetTimer(host,1,40,nullptr)) {
+                onlySnow=false;
+                screens.all.clear();
+                error(L"Не удалось включить снежинки. Проверьте подключение экрана.");
+            }
+        } else {
+            KillTimer(host,1);
+            screens.all.clear();
+        }
+        panel.update();
+    }
+    void chooseToday(int source) {
+        panel.stop();
+        today=localDate();
+        player.library.load(folder,source);
+        panel.track=player.library.today(today);
+        panel.day=today.daysLeft();
+        if (panel.win) panel.populate();
+    }
+    void openPanel() {
+        manual=true;
+        stopGreeting();
+        if (!panel.open(host)) { error(L"Не удалось открыть плеер SnowDay."); exitApp(); }
+    }
+    void launch() {
         addIcon();
-        screens.refresh(prefs.snowing,prefs.intensity);
+        if (manual) { openPanel(); return; }
+        begin();
+    }
+    void begin() {
+        panel.hide();
+        int track=panel.track, day=panel.day;
+        if (!onlySnow) screens.refresh(prefs.snowing,prefs.intensity);
         player.mix.playSpeech=prefs.voice;
         player.mix.playMusic=prefs.music;
         player.mix.volume=prefs.volume;
         setDuration();
-        bool sound=player.start(host,folder,today);
+        bool sound=player.start(host,today,track,day);
         start=GetTickCount64();
         running=true;
-        if (today.inSeason() && (!screens.all.empty() || sound)) {
+        if (!manual && today.inSeason() && (!screens.all.empty() || sound)) {
             prefs.last=today.key();
             prefs.write(L"LastGreeting",prefs.last);
         }
@@ -95,24 +153,29 @@ struct App {
         if (!SetTimer(host,1,33,nullptr)) PostMessageW(host,WM_CLOSE,0,0);
     }
     void tick() {
-        if (!running) return;
+        if (!running && !onlySnow) return;
         ULONGLONG now=GetTickCount64();
         if (!iconReady && now-lastIconTry>=2000) addIcon();
         float t=float(now-start)/1000.f;
-        if (prefs.seconds && t>=prefs.seconds) {
-            if (!inMenu) PostMessageW(host,WM_CLOSE,0,0);
+        if (running && prefs.seconds && t>=prefs.seconds) {
+            if (inMenu) return;
+            if (manual) { openPanel(); return; }
+            exitApp();
             return;
         }
-        float opacity=fade(t/1.35f)*(prefs.seconds?fade((prefs.seconds-t)/2.f):1.f);
+        float opacity=onlySnow ? 1.f : fade(t/1.35f)*(prefs.seconds?fade((prefs.seconds-t)/2.f):1.f);
         for (auto& screen:screens.all) screen->update(t,opacity);
-        player.updateVolume();
+        if (running) player.updateVolume();
     }
     void exitApp() { PostMessageW(host,WM_CLOSE,0,0); }
     void apply(int cmd) {
         switch(cmd) {
+        case OpenPlayer: openPanel(); return;
+        case StartShow: if (!running) begin(); return;
+        case OnlySnow: toggleOnlySnow(); return;
         case Snow:
             prefs.snowing=!prefs.snowing;
-            screens.refresh(prefs.snowing,prefs.intensity);
+            if (running && !onlySnow) screens.refresh(prefs.snowing,prefs.intensity);
             break;
         case MusicOn:
             prefs.music=!prefs.music;
@@ -138,6 +201,7 @@ struct App {
             return;
         case AutoRun:
             startup(prefs.startup()!=Settings::Auto::enabled);
+            panel.refreshLogin();
             return;
         case Quiet:
             prefs.skipped=localDate().key(); save(); exitApp(); return;
@@ -157,9 +221,9 @@ struct App {
             return;
         default:
             if (cmd>=Level && cmd<Level+3) {
-                prefs.snowing=true;
+                if (!onlySnow) prefs.snowing=true;
                 prefs.intensity=cmd-Level;
-                screens.refresh(true,prefs.intensity);
+                if (running || onlySnow) screens.refresh(true,prefs.intensity);
             } else if (cmd>=Duration && cmd<Duration+5) {
                 prefs.seconds=durations[cmd-Duration];
                 setDuration();
@@ -169,9 +233,10 @@ struct App {
             } else return;
         }
         save();
+        if (!running) { panel.preview.adjust(prefs.volume); panel.update(); }
     }
     void menu() {
-        if (inMenu || !running) return;
+        if (inMenu) return;
         inMenu=true;
         HMENU root=CreatePopupMenu();
         auto item=[](HMENU parent,UINT id,const wchar_t* label,bool on=false) {
@@ -185,19 +250,23 @@ struct App {
         auto sep=[root]() { AppendMenuW(root,MF_SEPARATOR,0,nullptr); };
         AppendMenuW(root,MF_STRING|MF_GRAYED,0,title.c_str());
         sep();
-        item(root,Snow,L"Показывать снег",prefs.snowing);
+        item(root,OnlySnow,onlySnow?L"Выключить снежинки":L"Включить снежинки без звука");
+        item(root,OpenPlayer,running?L"Остановить и открыть плеер":L"Открыть плеер");
+        if (!running) item(root,StartShow,L"Запустить поздравление");
+        sep();
+        item(root,Snow,L"Снег в поздравлении",prefs.snowing);
         HMENU flakes=sub(L"Густота снега");
         const wchar_t* levels[]={L"Лёгкий снег",L"Снегопад",L"Метель"};
         for (int i=0;i<3;++i) item(flakes,Level+i,levels[i],prefs.intensity==i);
-        HMENU length=sub(L"Длительность");
+        HMENU length=sub(L"Длительность поздравления");
         const wchar_t* names[]={L"15 секунд",L"30 секунд",L"1 минута",L"3 минуты",L"До выхода"};
         for (int i=0;i<5;++i) item(length,Duration+i,names[i],prefs.seconds==durations[i]);
         sep();
-        item(root,MusicOn,L"Музыка",prefs.music);
-        item(root,Next,L"Следующая мелодия");
+        item(root,MusicOn,L"Музыка в поздравлении",prefs.music);
+        if (running) item(root,Next,L"Следующая мелодия");
         item(root,Folder,L"Открыть папку для MP3");
-        item(root,Voice,L"Голос",prefs.voice);
-        item(root,Again,L"Повторить поздравление");
+        item(root,Voice,L"Голос в поздравлении",prefs.voice);
+        if (running) item(root,Again,L"Повторить поздравление");
         HMENU volume=sub(L"Громкость");
         for (int i=0;i<6;++i) item(volume,Volume+i,(std::to_wstring(volumes[i])+L" %").c_str(),prefs.volume==volumes[i]);
         sep();
@@ -216,25 +285,40 @@ struct App {
         inMenu=false;
     }
     void stop() {
-        running=false;
+        running=onlySnow=false;
         KillTimer(host,1);
         player.stop();
         screens.all.clear();
+        panel.close();
         Shell_NotifyIconW(NIM_DELETE,&icon);
     }
 };
 App app;
 
 LRESULT CALLBACK WindowProc(HWND h,UINT msg,WPARAM wp,LPARAM lp) {
-    if (msg==app.taskbarCreated && app.taskbarCreated && app.running) { app.addIcon(); return 0; }
+    if (msg==app.taskbarCreated && app.taskbarCreated && app.host) { app.addIcon(); return 0; }
     switch (msg) {
+    case playSelection:
+        if (!app.running) {
+            if (!wp) app.begin();
+            else {
+                app.chooseToday(int(lp));
+                if (wp==2) app.prefs.write(L"Source",app.player.library.source);
+            }
+        }
+        return 0;
+    case toggleStartup: app.apply(AutoRun); return 0;
+    case toggleSnow: app.apply(OnlySnow); return 0;
+    case openMusicFolder: app.apply(Folder); return 0;
+    case WM_APP+14: app.openPanel(); return 0;
     case MM_WOM_DONE:
         app.player.done(reinterpret_cast<WAVEHDR*>(lp)); return 0;
     case WM_TIMER:
         if (wp==1) app.tick();
         return 0;
     case WM_DISPLAYCHANGE:
-        if (app.running) app.screens.refresh(app.prefs.snowing,app.prefs.intensity);
+        if (app.running || app.onlySnow)
+            app.screens.refresh(app.onlySnow || app.prefs.snowing,app.prefs.intensity);
         return 0;
     case trayEvent:
         if (lp==WM_LBUTTONUP || lp==WM_RBUTTONUP || lp==WM_CONTEXTMENU || lp==NIN_KEYSELECT)
@@ -248,8 +332,9 @@ LRESULT CALLBACK WindowProc(HWND h,UINT msg,WPARAM wp,LPARAM lp) {
     return DefWindowProcW(h,msg,wp,lp);
 }
 
-int run(HINSTANCE instance,bool automatic) {
+int run(HINSTANCE instance,bool automatic,bool showNow) {
     if (!app.configure(automatic)) return 0;
+    if (showNow) app.manual=false;
     WNDCLASSW wc{};
     wc.hInstance=instance;
     wc.lpfnWndProc=DefWindowProcW;
@@ -261,9 +346,10 @@ int run(HINSTANCE instance,bool automatic) {
     app.taskbarCreated=RegisterWindowMessageW(L"TaskbarCreated");
     app.host=CreateWindowExW(WS_EX_TOOLWINDOW,hostClass,L"SnowDay",WS_POPUP,0,0,0,0,nullptr,nullptr,instance,nullptr);
     if (!app.host) return 3;
-    app.begin();
+    app.launch();
     MSG msg{};
     while (GetMessageW(&msg,nullptr,0,0)>0) {
+        if (app.panel.win && !app.running && IsDialogMessageW(app.panel.win,&msg)) continue;
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
@@ -278,12 +364,12 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int) {
     if (GetLastError()==ERROR_ALREADY_EXISTS) {
         if (!automatic) {
             HWND previous=FindWindowW(hostClass,nullptr);
-            if (previous) PostMessageW(previous,showMenu,0,0);
+            if (previous) PostMessageW(previous,WM_APP+14,0,0);
         }
         CloseHandle(mutex); return 0;
     }
     HRESULT hr=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
-    int status=run(instance,automatic);
+    int status=run(instance,automatic,wcscmp(args,L"--show")==0);
     if (SUCCEEDED(hr)) CoUninitialize();
     CloseHandle(mutex);
     return status;

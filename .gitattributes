@@ -1,0 +1,5 @@
+third_party/miniaudio/miniaudio.h -text -diff
+third_party/miniaudio/LICENSE -text
+*.bmp binary
+*.bin binary
+*.ico binary

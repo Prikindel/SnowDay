@@ -1,0 +1,217 @@
+// Build with mac/check.sh. No sound, visible windows, or registration at login.
+#define SNOWDAY_TESTING
+#import "../mac/main.mm"
+#include <cassert>
+#include <set>
+
+static void checkAudio(NSData *bank) {
+    for (Mode mode : {Music,Voice}) {
+        std::set<uint64_t> fingerprints;
+        for (int i=0; i<counts[mode]; ++i) @autoreleasepool {
+            NSData *wave = snow::audio(bank,mode==Music ? i : 0,mode==Voice ? i : 0,
+                                       mode==Music,mode==Voice,mode==Voice);
+            AVAudioPlayer *player = [[AVAudioPlayer alloc] initWithData:wave error:nil];
+            assert(player && player.numberOfChannels == 1);
+            assert(mode==Music ? player.duration == 60 : (player.duration > 1 && player.duration < 10));
+            uint64_t hash = 14695981039346656037ull;
+            const auto *pcm = static_cast<const int16_t *>(wave.bytes)+22;
+            size_t samples = (wave.length-44)/2;
+            int peak = 0;
+            for (size_t j=0; j<samples; ++j) {
+                hash = (hash ^ uint16_t(pcm[j])) * 1099511628211ull;
+                peak = std::max(peak,std::abs(int(pcm[j])));
+            }
+            assert(peak>1000);
+            assert(fingerprints.insert(hash).second);
+        }
+        printf("%zu distinct %s decoded by AVAudioPlayer\n",fingerprints.size(),mode==Music ? "songs" : "greetings");
+    }
+    assert(!snow::audio(bank,0,366,false,true,true));
+    assert(!snow::audio(bank,-1,0,true,false));
+    assert(!snow::audio(bank,0,0,false,false));
+    for (int track : {0,15,30}) {
+        NSData *mix = snow::audio(bank,track,31-track,true,true);
+        AVAudioPlayer *player = [[AVAudioPlayer alloc] initWithData:mix error:nil];
+        assert(player && player.duration == 60);
+    }
+}
+
+@implementation SnowDay (Checks)
+- (void)checkWithBank:(NSData *)bank {
+    _bank = bank;
+    _mode = Idle;
+    _prefs = [[NSUserDefaults alloc] initWithSuiteName:[@"io.github.prikindel.SnowDay.Tests." stringByAppendingString:NSUUID.UUID.UUIDString]];
+    [_prefs registerDefaults:@{@"volume":@0,@"music":@YES,@"voice":@YES}];
+    assert([_prefs floatForKey:@"volume"] == 0);
+    [self buildPanel];
+    [self resetToday:nil];
+    assert(_pick[Voice].numberOfItems == 366 && _pick[Music].numberOfItems == [self countFor:Music]);
+    assert(snow::musicGain(0,3) == 0 && snow::musicGain(60,3) == 0);
+    assert(snow::musicGain(3,3) < .14 && snow::musicGain(10,3) > .69);
+    assert(snow::musicGain(3,0) > .69);
+    BOOL personal = [NSBundle.mainBundle.infoDictionary[@"SnowDaySpeaker"] length] > 0;
+    NSUInteger songCount = [NSBundle.mainBundle.infoDictionary[@"SnowDayTrackLevels"] count];
+    if (personal) {
+        assert(_files.count == (songCount ? songCount : 8));
+        if (songCount) {
+            assert(_vocalAlbum && [_source.menu itemWithTitle:@"Новогодние песни"]);
+            assert([_source.title isEqual:@"Песни"]);
+            int i=0;
+            for (NSURL *url in _files) {
+                _track=i++;
+                [self preview:Music sequence:NO];
+                assert(_player.url && [_player.url isEqual:url] && _player.isPlaying && _player.volume==0);
+                assert(_player.duration > 60 && _player.duration < 500);
+                assert([self songLevel] > .1f && [self songLevel] <= 1.f);
+                [self stopPlayback];
+            }
+            printf("%lu complete vocal recordings opened in the player\n",(unsigned long)songCount);
+            [self holiday:nil];
+        }
+        assert(!_vocalAlbum && _files.count == 8);
+        for (NSURL *url in _files) {
+            AVAudioPlayer *song = [[AVAudioPlayer alloc] initWithContentsOfURL:url error:nil];
+            assert(song.numberOfChannels == 2 && std::abs(song.duration-60) < .2);
+        }
+        if (songCount) [self vocalSongs:nil];
+    }
+    assert([_pick[Voice] indexOfSelectedItem] == today().daysLeft());
+    assert([_pick[Music] indexOfSelectedItem] == [self trackForDate:today()]);
+    if (songCount==14) {
+        int eve = [self trackForDate:snow::Date{2026,12,31}];
+        int jan = [self trackForDate:snow::Date{2027,1,1}];
+        assert([_files[eve].lastPathComponent.precomposedStringWithCanonicalMapping hasSuffix:@"Новогодняя — Дискотека Авария.mp3"]);
+        assert([_files[jan].lastPathComponent hasSuffix:@"Happy New Year — ABBA.mp3"]);
+        [self holiday:nil];
+        _automatic = YES;
+        [self selectDate:snow::Date{2026,12,31}];
+        assert(_vocalAlbum && _track==eve && _day==1);
+        [self selectDate:snow::Date{2027,1,1}];
+        assert(_vocalAlbum && _track==jan && _day==0);
+        [self selectDate:snow::Date{2026,12,30}];
+        assert(!_vocalAlbum && _files.count==8);
+        _automatic = NO;
+        [self vocalSongs:nil];
+        printf("Calendar uses the correct holiday files, Dec 31 and Jan 1. Today: %s\n",_files[_track].lastPathComponent.UTF8String);
+    }
+    NSMenu *menu = [[NSMenu alloc] init];
+    [self menuNeedsUpdate:menu];
+    assert([menu itemWithTitle:@"Запустить поздравление"]);
+    _volume.doubleValue = .55;
+    NSView *view = _panel.contentView;
+    [view layoutSubtreeIfNeeded];
+    NSBitmapImageRep *image = [view bitmapImageRepForCachingDisplayInRect:view.bounds];
+    [view cacheDisplayInRect:view.bounds toBitmapImageRep:image];
+    assert([[image representationUsingType:NSBitmapImageFileTypePNG properties:@{}]
+             writeToFile:personal ? @"build/personal/preview.png" : @"build/mac-preview.png" atomically:YES]);
+    if (personal) {
+        assert([_source.menu itemWithTitle:@"Выбрать папку с музыкой…"]);
+        assert([_source.menu itemWithTitle:@"31 встроенная мелодия"]);
+        [self preview:Music sequence:YES];
+        assert(_player.isPlaying && _player.volume==0 && _player.url);
+        [self stopPlayback];
+        _finish = NSProcessInfo.processInfo.systemUptime+60;
+        [self showAudioAt:0];
+        assert(_player.isPlaying && _backing.isPlaying && _envelope && _speechSeconds>1);
+        assert(_player.volume==0 && _backing.volume==0);
+        [self stopPlayback];
+        assert(!_backing && !_envelope && !_player);
+        [self original:nil];
+        assert(!_files.count && _pick[Music].numberOfItems == 31);
+        [self holiday:nil];
+        assert(_files.count == 8);
+        if (songCount) [self vocalSongs:nil];
+        puts("Bundled songs, voice, simultaneous playback, timers and original scores OK");
+    }
+    for (NSScreen *screen in NSScreen.screens) {
+        SnowWindow *snow = [[SnowWindow alloc] initOnScreen:screen intensity:1 duration:60];
+        assert(snow.ignoresMouseEvents && !snow.opaque && NSEqualRects(snow.frame,screen.frame));
+        assert(snow.contentView.layer.sublayers.count >= 30);
+        assert([snow.contentView.layer.sublayers.firstObject animationForKey:@"fall"]);
+        printf("Offscreen snow: %lu layers, click-through OK\n",(unsigned long)snow.contentView.layer.sublayers.count);
+    }
+    assert([menu itemWithTitle:@"Включить снежинки без звука"].action==@selector(toggleSnow:));
+    assert([_snowButton.title isEqual:@"Только снег"]);
+    [self preview:Music sequence:YES];
+    assert(_player && _timer);
+    [self toggleSnow:_snowButton];
+    assert(_onlySnow && _mode==Idle && !_player && !_backing && !_timer && !_envelope);
+    assert([_snowButton.title isEqual:@"Выключить снег"]);
+    assert(_overlays.count && _overlays.count==NSScreen.screens.count);
+    for (SnowWindow *window in _overlays) {
+        CALayer *root=window.contentView.layer;
+        assert(window.ignoresMouseEvents && ![root animationForKey:@"fade"]);
+        assert([root.sublayers.firstObject animationForKey:@"fall"].repeatCount>10000);
+    }
+    [self menuNeedsUpdate:menu];
+    assert([menu itemWithTitle:@"Выключить снежинки"].action==@selector(toggleSnow:));
+    _finish=NSProcessInfo.processInfo.systemUptime-100;
+    [self applicationDidChangeScreenParameters:[NSNotification notificationWithName:NSApplicationDidChangeScreenParametersNotification object:NSApp]];
+    assert(_overlays.count==NSScreen.screens.count);
+    [self density:[menu itemWithTitle:@"Густота снега"].submenu.itemArray.lastObject];
+    assert(_overlays.count && ![_overlays.firstObject.contentView.layer animationForKey:@"fade"]);
+    [self windowWillClose:[NSNotification notificationWithName:NSWindowWillCloseNotification object:_panel]];
+    assert(_onlySnow && _overlays.count);
+    [self toggleSnow:nil];
+    assert(!_onlySnow && !_overlays && !_player && !_timer);
+    assert([_prefs boolForKey:@"voice"] && [_prefs boolForKey:@"music"]);
+    _automatic=YES;
+    [self startShow:nil];
+    assert(_timer && _mode==Show && [_overlays.firstObject.contentView.layer animationForKey:@"fade"]);
+    [self toggleSnow:nil];
+    assert(!_automatic && _onlySnow && _overlays.count && !_timer && !_player && !_backing && !_envelope);
+    [self toggleSnow:nil];
+    assert(!_overlays && !_timer && !_onlySnow);
+    puts("Silent snow: no deadline or audio, density, display changes, closing player, menu and greeting transitions OK");
+    for (Mode type : {Voice,Music}) {
+        [self playAll:_all[type]];
+        assert(_player && _player.isPlaying && _player.volume == 0 && _mode == type && _sequence);
+        assert([_pick[type] indexOfSelectedItem] == 0);
+        _player.currentTime = _player.duration-.2;
+        NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:3];
+        while ([_pick[type] indexOfSelectedItem]==0 && deadline.timeIntervalSinceNow > 0) {
+            [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.05]];
+        }
+        assert([_pick[type] indexOfSelectedItem]==1 && _player.isPlaying);
+        [self step:type by:-1];
+        assert([_pick[type] indexOfSelectedItem]==0);
+        [self step:type by:-1];
+        assert([_pick[type] indexOfSelectedItem]==[self countFor:type]-1);
+        [self audioPlayerDidFinishPlaying:_player successfully:YES];
+        assert(!_player && !_timer && !_sequence && _mode==Idle);
+        [self toggle:_play[type]];
+        assert(_player && !_sequence);
+        [self toggle:_play[type]];
+        assert(!_player && !_timer);
+    }
+    NSString *tmp = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    NSFileManager *fm=NSFileManager.defaultManager;
+    assert([fm createDirectoryAtPath:tmp withIntermediateDirectories:YES attributes:nil error:nil]);
+    for (NSString *name in @[@"02 test.wav",@"01 Ёлочка.WAV",@".hidden.wav",@"notes.txt"]) {
+        NSData *data=snow::audio(bank,0,16,false,true,true);
+        assert([data writeToFile:[tmp stringByAppendingPathComponent:name] atomically:YES]);
+    }
+    [_prefs setObject:tmp forKey:@"songDirectory"];
+    [self resetToday:nil];
+    assert(_files.count==2 && [_files.firstObject.lastPathComponent hasPrefix:@"01"]);
+    [self playAll:_all[Music]];
+    assert(_player.url && _player.playing && _player.volume==0);
+    [self stopPlayback];
+    assert([fm removeItemAtPath:tmp error:nil]);
+    [self resetToday:nil];
+    assert(_files.count==(songCount ? songCount : personal ? 8 : 0));
+    [self vocalSongs:nil];
+    puts("Muted playback, autoplay, stop, selection, personal folder, fallback, menu and snow OK");
+}
+@end
+int main() {
+    @autoreleasepool {
+        NSString *path = [NSBundle.mainBundle pathForResource:@"voice" ofType:@"bin"];
+        NSData *bank = [NSData dataWithContentsOfFile:path ?: @"dist/SnowDay.app/Contents/Resources/voice.bin"];
+        assert(bank);
+        checkAudio(bank);
+        [NSApplication sharedApplication];
+        [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+        [[SnowDay new] checkWithBank:bank];
+    }
+}
