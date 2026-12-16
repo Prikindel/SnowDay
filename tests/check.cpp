@@ -1,0 +1,98 @@
+#include "../src/calendar.h"
+#include "../src/mixer.h"
+#include <cassert>
+#include <cstdio>
+#include <cstring>
+#include <cwchar>
+#include <fstream>
+#include <set>
+#include <string>
+#include <vector>
+#include <iterator>
+
+using namespace snow;
+int main(int argc,char** argv) {
+    Date jan{2027,1,1}, dec{2026,12,16};
+    assert(jan.daysLeft()==0 && jan.newYear() && jan.shouldGreet(0,0));
+    assert(!jan.shouldGreet(jan.key(),0) && !jan.shouldGreet(0,jan.key()));
+    assert(dec.daysLeft()==16 && dec.song(31)==15 && jan.song(31)==0);
+    assert((Date{2028,1,2}.daysLeft()==365));
+    assert((Date{2100,1,2}.daysLeft()==364));
+    assert((Date{2000,2,29}.daysLeft()==307));
+    for (int d=1;d<=31;++d) {
+        Date date{2026,12,d};
+        assert(date.daysLeft()==32-d && date.song(31)==d-1);
+        assert(date.shouldGreet(0,0) && !date.shouldGreet(date.key(),0));
+        date.month=10;
+        assert(!date.shouldGreet(0,0));
+        for (int size=1;size<=40;++size) assert(date.song(size)>=0 && date.song(size)<size);
+    }
+    assert(!std::wcscmp(unit(21),L"день") && !std::wcscmp(unit(11),L"дней"));
+    assert(!std::wcscmp(unit(14),L"дней") && !std::wcscmp(unit(3),L"дня"));
+    std::ifstream file("assets/voice.bin",std::ios::binary);
+    std::vector<uint8_t> data((std::istreambuf_iterator<char>(file)),{});
+    Speech speech;
+    assert(!speech.open(data.data(),8,0) && !speech.open(data.data(),data.size(),366));
+    size_t shortest=SIZE_MAX, longest=0;
+    for (int i=0;i<366;++i) {
+        assert(speech.open(data.data(),data.size(),i));
+        assert(speech.frames>rate && speech.frames<rate*10);
+        shortest=std::min(shortest,speech.frames);
+        longest=std::max(longest,speech.frames);
+        double energy=0;
+        for (size_t j=0;j<speech.frames;++j) {
+            double value=speech.next()/32768.;
+            energy+=value*value;
+        }
+        assert(energy/speech.frames>.00025 && speech.next()==0);
+    }
+    std::printf("366 greeting clips, %.2f to %.2f s\n",double(shortest)/rate,double(longest)/rate);
+    std::set<std::string> tunes;
+    for (int i=0;i<31;++i) {
+        const auto& t=playlist[i];
+        assert(strlen(t.line)==64 && strlen(t.chords)==8);
+        assert(tunes.insert(t.line).second);
+        for (const char* c=t.line; *c; ++c) assert(*c=='.' || (*c>='1' && *c<='9'));
+        Music m;
+        m.track=i;
+        float peak=0;
+        for (int j=0;j<rate*4;++j) peak=std::max(peak,std::abs(m.next()));
+        assert(peak>.1 && peak<1.2f);
+    }
+    std::puts("31 distinct scores, calendar, leap years, auto-start limits OK");
+    for (int intensity=0;intensity<3;++intensity) {
+        Field field;
+        for (auto size: {std::pair<int,int>{160,90},{1920,1080},{3840,2160}}) {
+            int w=size.first,h=size.second;
+            std::vector<uint32_t> pixels(w*h);
+            field.reset(w,h,intensity,42);
+            for (int frame=0;frame<65;++frame) field.render(pixels.data(),frame*.38f);
+            int visible=0;
+            for (uint32_t p:pixels) {
+                if (p) ++visible;
+                unsigned alpha=p>>24;
+                assert((p&255)<=alpha && ((p>>8)&255)<=alpha && ((p>>16)&255)<=alpha);
+            }
+            assert(visible>5 && visible<w*h/2);
+        }
+    }
+    std::puts("3 snow densities at 160x90, Full HD and 4K OK");
+    Mixer mix;
+    assert(mix.voice.open(data.data(),data.size(),16));
+    mix.music.track=15; mix.end=12*rate;
+    std::ofstream out;
+    if (argc>1) out.open(argv[1],std::ios::binary);
+    int peak=0;
+    for (int i=0;i<=mix.end;++i) {
+        if (i==rate*3) assert(mix.duck()<.21f);
+        if (i==rate*9) assert(mix.duck()==1.f);
+        int16_t sample=mix.next();
+        if (i==0 || i==mix.end) assert(sample==0);
+        peak=std::max(peak,std::abs(int(sample)));
+        if (out.is_open()) out.write(reinterpret_cast<char*>(&sample),sizeof(sample));
+    }
+    assert(peak>3000 && peak<32767);
+    mix.restartVoice();
+    assert(mix.voice.pos==0 && mix.voiceStart>mix.frame);
+    std::printf("Mix, ducking, fades, replay OK. Peak %d\n",peak);
+}
