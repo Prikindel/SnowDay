@@ -1,0 +1,12 @@
+dist/
+build/
+.cache/
+.zig-cache/
+.DS_Store
+__pycache__/
+SnowDay.ini
+music/
+*.exe
+*.obj
+*.res
+*.pdb
