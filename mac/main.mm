@@ -100,6 +100,8 @@ BOOL loginLaunch() {
     if (_automatic) {
         [self startShow:nil];
         if (_mode == Show) [_prefs setInteger:date.key() forKey:@"last"];
+    } else if ([NSProcessInfo.processInfo.arguments containsObject:@"--snow-only"]) {
+        [self toggleSnow:nil];
     } else {
         [self showPanel:nil];
     }
