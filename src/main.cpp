@@ -1,4 +1,5 @@
 #include "settings.h"
+#include "session.h"
 #include "overlay.h"
 #include "player.h"
 #include "panel.h"
@@ -27,7 +28,9 @@ struct App {
     Player player;
     bool onlySnow=false;  // A session toggle, never written to the INI file.
     Panel panel{prefs,player.library,onlySnow};
-    bool manual=false;
+    bool watching=false, registered=false, automaticShow=false, oneShot=false;
+    Arrival arrival;
+    static constexpr UINT_PTR greetTimer=2, registerTimer=3;
     Date today=localDate();
     HWND host=nullptr;
     UINT taskbarCreated=0;
@@ -51,36 +54,38 @@ struct App {
         if (!prefs.setStartup(enable))
             error(L"Не удалось изменить ярлык. Проверьте папку автозагрузки (Win + R → shell:startup). Ярлыки других копий SnowDay не изменяются.");
     }
-    bool configure(bool automatic) {
-        if (!prefs.load()) return false;
-        if (automatic && !today.shouldGreet(prefs.last,prefs.skipped)) return false;
-        folder=prefs.dir+L"\\music";
-        manual=!automatic;
+    void selectDay([[maybe_unused]] bool automatic) {
+        today=localDate();
         int source=std::clamp(prefs.read(L"Source",0),0,2);
 #ifdef SNOWDAY_PERSONAL
         if (automatic && (today.newYear() || (today.month==12 && today.day==31))) source=Library::Songs;
 #endif
         chooseToday(source);
+    }
+    bool configure(bool automatic) {
+        if (!prefs.load()) return false;
+        folder=prefs.dir+L"\\music";
         if (!automatic && prefs.first) {
             int reply=MessageBoxW(nullptr,
                 L"Включить поздравление при входе в Windows?\n\n"
-                L"С 1 декабря по 1 января SnowDay будет запускаться раз в день и закрываться через минуту. "
+                L"С 1 декабря по 1 января поздравление прозвучит после первого входа или разблокировки за день. "
                 L"Музыку, снег и автозапуск можно выключить через снежинку рядом с часами.\n\n"
-                L"При входе плеер не откроется. Сейчас откроется окно для прослушивания и настройки.",
+                L"SnowDay останется в трее и будет ждать следующей разблокировки. Сейчас откроется плеер.",
                 L"SnowDay  ·  Первый запуск",MB_YESNO|MB_ICONINFORMATION|MB_SETFOREGROUND);
             if (save() && reply==IDYES) startup(true);
         }
         return true;
     }
-    void addIcon() {
-        int n=today.daysLeft();
+    void addIcon(bool refresh=false) {
+        int n=localDate().daysLeft();
         title=n ? L"До Нового года "+std::to_wstring(n)+L" "+unit(n) : L"С Новым годом!";
         icon.cbSize=sizeof(icon); icon.hWnd=host; icon.uID=1;
         icon.uFlags=NIF_ICON|NIF_TIP|NIF_MESSAGE;
         icon.uCallbackMessage=trayEvent;
         icon.hIcon=LoadIconW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(101));
         lstrcpynW(icon.szTip,(L"SnowDay  ·  "+title).c_str(),128);
-        iconReady=Shell_NotifyIconW(NIM_ADD,&icon)!=FALSE;
+        iconReady=(refresh && iconReady && Shell_NotifyIconW(NIM_MODIFY,&icon)) ||
+                  Shell_NotifyIconW(NIM_ADD,&icon)!=FALSE;
         lastIconTry=GetTickCount64();
     }
     void setDuration() {
@@ -88,7 +93,7 @@ struct App {
     }
     void stopGreeting() {
         if (!running) return;
-        running=false;
+        running=automaticShow=false;
         player.stop();
         if (!onlySnow) {
             KillTimer(host,1);
@@ -96,8 +101,9 @@ struct App {
         }
     }
     void toggleOnlySnow() {
+        cancelArrival();
         stopGreeting();
-        manual=true;
+        oneShot=false;
         if (!onlySnow) panel.hide();
         else panel.stop();
         onlySnow=!onlySnow;
@@ -124,16 +130,75 @@ struct App {
         if (panel.win) panel.populate();
     }
     void openPanel() {
-        manual=true;
+        cancelArrival();
+        oneShot=false;
         stopGreeting();
+        if (!panel.win || today.key()!=localDate().key()) selectDay(false);
         if (!panel.open(host)) { error(L"Не удалось открыть плеер SnowDay."); exitApp(); }
     }
-    void launch() {
-        addIcon();
-        if (manual) { openPanel(); return; }
-        begin();
+    void cancelArrival() {
+        KillTimer(host,greetTimer);
+        arrival.cancel();
     }
-    void begin() {
+    void watchSession() {
+        KillTimer(host,registerTimer);
+        watching=!oneShot && prefs.startup()==Settings::Auto::enabled;
+        if (!watching) {
+            cancelArrival();
+            if (registered) WTSUnRegisterSessionNotification(host);
+            registered=false;
+        } else if (!registered) {
+            registered=WTSRegisterSessionNotification(host,NOTIFY_FOR_THIS_SESSION)!=FALSE;
+            // Remote Desktop Services may still be starting at logon.
+            if (!registered) SetTimer(host,registerTimer,5000,nullptr);
+        }
+    }
+    void arrived() {
+        if (!watching || running) return;
+        addIcon(true);
+        if (arrival.arm(localDate(),prefs.last,prefs.skipped,GetTickCount64()) &&
+            !SetTimer(host,greetTimer,Arrival::delayMs,nullptr)) arrival.cancel();
+    }
+    void tryGreeting() {
+        KillTimer(host,greetTimer);
+        if (!arrival.day) return;
+        if (!watching || running || prefs.startup()!=Settings::Auto::enabled) {
+            cancelArrival();
+            return;
+        }
+        auto state=registered ? desktopState() : Arrival::Desktop::unavailable;
+        auto date=localDate();
+        auto action=arrival.check(date,prefs.last,prefs.skipped,GetTickCount64(),state);
+        if (action==Arrival::Action::retry) {
+            if (!SetTimer(host,greetTimer,500,nullptr)) arrival.cancel();
+        } else if (action==Arrival::Action::play) {
+            selectDay(true);
+            // A music folder may be slow. Recheck before any sound or overlay.
+            if (date.key()!=today.key() || localDate().key()!=today.key() ||
+                !today.shouldGreet(prefs.last,prefs.skipped) || desktopState()!=Arrival::Desktop::ready) return;
+            begin(true);
+        }
+    }
+    void sessionInactive() {
+        cancelArrival();
+        if (automaticShow) stopGreeting();
+    }
+    void launch(bool automatic,bool showNow) {
+        oneShot=showNow;
+        watchSession();
+        if (automatic) {
+            // A disabled or stale shortcut must not leave a resident process.
+            if (!watching) { exitApp(); return; }
+            arrived();
+            return;
+        }
+        addIcon();
+        if (showNow) { selectDay(false); begin(); }
+        else openPanel();
+    }
+    void begin(bool automatic=false) {
+        cancelArrival();
+        automaticShow=automatic;
         panel.hide();
         int track=panel.track, day=panel.day;
         if (!onlySnow) screens.refresh(prefs.snowing,prefs.intensity);
@@ -144,7 +209,7 @@ struct App {
         bool sound=player.start(host,today,track,day);
         start=GetTickCount64();
         running=true;
-        if (!manual && today.inSeason() && (!screens.all.empty() || sound)) {
+        if (automatic && (!screens.all.empty() || (sound && (prefs.music || prefs.voice)))) {
             prefs.last=today.key();
             prefs.write(L"LastGreeting",prefs.last);
         }
@@ -159,8 +224,12 @@ struct App {
         float t=float(now-start)/1000.f;
         if (running && prefs.seconds && t>=prefs.seconds) {
             if (inMenu) return;
-            if (manual) { openPanel(); return; }
-            exitApp();
+            if (oneShot) exitApp();
+            else if (!automaticShow) openPanel();
+            else {
+                stopGreeting();
+                if (!watching && !onlySnow) exitApp();
+            }
             return;
         }
         float opacity=onlySnow ? 1.f : fade(t/1.35f)*(prefs.seconds?fade((prefs.seconds-t)/2.f):1.f);
@@ -171,7 +240,12 @@ struct App {
     void apply(int cmd) {
         switch(cmd) {
         case OpenPlayer: openPanel(); return;
-        case StartShow: if (!running) begin(); return;
+        case StartShow:
+            if (!running) {
+                if (!panel.win || today.key()!=localDate().key()) selectDay(false);
+                begin();
+            }
+            return;
         case OnlySnow: toggleOnlySnow(); return;
         case Snow:
             prefs.snowing=!prefs.snowing;
@@ -201,10 +275,21 @@ struct App {
             return;
         case AutoRun:
             startup(prefs.startup()!=Settings::Auto::enabled);
+            watchSession();
             panel.refreshLogin();
+            if (!watching && !running && !onlySnow && !IsWindowVisible(panel.win)) exitApp();
             return;
         case Quiet:
-            prefs.skipped=localDate().key(); save(); exitApp(); return;
+            prefs.skipped=localDate().key();
+            save();
+            cancelArrival();
+            onlySnow=false;
+            stopGreeting();
+            KillTimer(host,1);
+            screens.all.clear();
+            panel.hide();
+            if (!watching) exitApp();
+            return;
         case Close:
             exitApp(); return;
         case Uninstall:
@@ -237,6 +322,7 @@ struct App {
     }
     void menu() {
         if (inMenu) return;
+        if (!running && today.key()!=localDate().key()) addIcon(true);
         inMenu=true;
         HMENU root=CreatePopupMenu();
         auto item=[](HMENU parent,UINT id,const wchar_t* label,bool on=false) {
@@ -285,6 +371,9 @@ struct App {
         inMenu=false;
     }
     void stop() {
+        cancelArrival();
+        KillTimer(host,registerTimer);
+        if (registered) WTSUnRegisterSessionNotification(host);
         running=onlySnow=false;
         KillTimer(host,1);
         player.stop();
@@ -307,14 +396,30 @@ LRESULT CALLBACK WindowProc(HWND h,UINT msg,WPARAM wp,LPARAM lp) {
             }
         }
         return 0;
+    case panelClosed:
+        if (!app.watching && !app.onlySnow) app.exitApp();
+        return 0;
     case toggleStartup: app.apply(AutoRun); return 0;
     case toggleSnow: app.apply(OnlySnow); return 0;
     case openMusicFolder: app.apply(Folder); return 0;
     case WM_APP+14: app.openPanel(); return 0;
     case MM_WOM_DONE:
         app.player.done(reinterpret_cast<WAVEHDR*>(lp)); return 0;
+    case WM_WTSSESSION_CHANGE:
+        if (wp==WTS_SESSION_UNLOCK || wp==WTS_SESSION_LOGON) app.arrived();
+        else if (wp==WTS_SESSION_LOCK || wp==WTS_SESSION_LOGOFF ||
+                 wp==WTS_CONSOLE_DISCONNECT || wp==WTS_REMOTE_DISCONNECT) app.sessionInactive();
+        return 0;
+    case WM_POWERBROADCAST:
+        if (wp==PBT_APMSUSPEND) app.sessionInactive();
+        return TRUE;
     case WM_TIMER:
         if (wp==1) app.tick();
+        else if (wp==App::greetTimer) app.tryGreeting();
+        else if (wp==App::registerTimer) app.watchSession();
+        return 0;
+    case WM_TIMECHANGE:
+        app.addIcon(true);
         return 0;
     case WM_DISPLAYCHANGE:
         if (app.running || app.onlySnow)
@@ -334,7 +439,6 @@ LRESULT CALLBACK WindowProc(HWND h,UINT msg,WPARAM wp,LPARAM lp) {
 
 int run(HINSTANCE instance,bool automatic,bool showNow) {
     if (!app.configure(automatic)) return 0;
-    if (showNow) app.manual=false;
     WNDCLASSW wc{};
     wc.hInstance=instance;
     wc.lpfnWndProc=DefWindowProcW;
@@ -346,7 +450,7 @@ int run(HINSTANCE instance,bool automatic,bool showNow) {
     app.taskbarCreated=RegisterWindowMessageW(L"TaskbarCreated");
     app.host=CreateWindowExW(WS_EX_TOOLWINDOW,hostClass,L"SnowDay",WS_POPUP,0,0,0,0,nullptr,nullptr,instance,nullptr);
     if (!app.host) return 3;
-    app.launch();
+    app.launch(automatic,showNow);
     MSG msg{};
     while (GetMessageW(&msg,nullptr,0,0)>0) {
         if (app.panel.win && !app.running && IsDialogMessageW(app.panel.win,&msg)) continue;

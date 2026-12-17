@@ -7,6 +7,7 @@ SnowDay works offline. It has no user accounts, analytics, advertising, crash re
 ## Data on your computer
 
 - SnowDay reads the local date to choose a greeting and melody. It reads monitor dimensions to place the snow. It does not capture screen contents.
+- With automatic startup enabled, SnowDay stays in the background to receive session notifications. It checks that your desktop is unlocked before starting a greeting. It never requests your password, PIN or biometric data and keeps no log of unlock times.
 
 ### Windows
 

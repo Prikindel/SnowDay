@@ -4,7 +4,7 @@
 #include <commctrl.h>
 
 namespace snow {
-constexpr UINT playSelection=WM_APP+12, toggleStartup=WM_APP+13, toggleSnow=WM_APP+15, openMusicFolder=WM_APP+16;
+constexpr UINT playSelection=WM_APP+12, toggleStartup=WM_APP+13, toggleSnow=WM_APP+15, openMusicFolder=WM_APP+16, panelClosed=WM_APP+17;
 #ifdef SNOWDAY_PERSONAL
 constexpr wchar_t panelName[]=L"SnowDay Personal", panelClass[]=L"SnowDay.Personal.Panel";
 constexpr wchar_t voiceLabel[]=L"Голос  ·  Света";
@@ -278,8 +278,8 @@ struct Panel {
         auto p=reinterpret_cast<Panel*>(GetWindowLongPtrW(h,GWLP_USERDATA));
         if (p) switch(msg) {
         case WM_CLOSE:
-            if (p->onlySnow) p->hide();
-            else PostMessageW(p->host,WM_CLOSE,0,0);
+            p->hide();
+            PostMessageW(p->host,panelClosed,0,0);
             return 0;
         case WM_TIMER: if (wp==2) p->tick(); return 0;
         case WM_COMMAND: p->command(LOWORD(wp),HIWORD(wp)); return 0;
