@@ -68,6 +68,7 @@ BOOL loginLaunch() {
     int _selectionDate;
     NSTimer *_timer;
     NSArray<SnowWindow *> *_overlays;
+    SnowOverlaySpace *_snowSpace;
     NSTimeInterval _finish;
     int _track, _day;
 }
@@ -129,6 +130,8 @@ BOOL loginLaunch() {
     [dist addObserver:self selector:@selector(sessionInactive:) name:@"com.apple.screenIsLocked"
                object:nil suspensionBehavior:NSNotificationSuspensionBehaviorDeliverImmediately];
     NSNotificationCenter *workspace = NSWorkspace.sharedWorkspace.notificationCenter;
+    [workspace addObserver:self selector:@selector(maintainSnowSpace:)
+                      name:NSWorkspaceActiveSpaceDidChangeNotification object:nil];
     for (NSString *name in @[NSWorkspaceWillSleepNotification,NSWorkspaceScreensDidSleepNotification,
                              NSWorkspaceSessionDidResignActiveNotification]) {
         [workspace addObserver:self selector:@selector(sessionInactive:) name:name object:nil];
@@ -183,6 +186,7 @@ BOOL loginLaunch() {
     [self cancelArrival];
     [NSDistributedNotificationCenter.defaultCenter removeObserver:self];
     [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:self];
+    [self clearSnow];
 }
 - (void)message:(NSString *)title detail:(NSString *)detail {
     NSAlert *alert = [[NSAlert alloc] init];
@@ -554,6 +558,12 @@ BOOL loginLaunch() {
 - (void)clearSnow {
     for (NSWindow *window in _overlays) [window orderOut:nil];
     _overlays = nil;
+    _snowSpace = nil;
+}
+- (void)maintainSnowSpace:(NSNotification *)note {
+    // AppKit may reassign panels after a display change or leaving full screen.
+    if (!_snowSpace) return;
+    for (SnowWindow *window in _overlays) [_snowSpace pinPanel:window];
 }
 - (void)toggleSnow:(id)sender {
     [self cancelArrival];
@@ -568,20 +578,36 @@ BOOL loginLaunch() {
     [self updateControls];
 }
 - (void)rebuildSnow {
-    [self clearSnow];
-    NSMutableArray *screens = [NSMutableArray array];
+    // A Space change can affect the visible frame without changing the display.
+    // Keep the existing layers and their animation clocks on unchanged screens.
     double left = _onlySnow ? 0 : _finish - NSProcessInfo.processInfo.systemUptime;
-    if (_onlySnow || left > 0) {
-        int density = std::clamp(int([_prefs integerForKey:@"density"]),0,2);
-        for (NSScreen *screen in NSScreen.screens) {
-            SnowWindow *snow = [[SnowWindow alloc] initOnScreen:screen intensity:density duration:left];
+    if (!_onlySnow && left <= 0) { [self clearSnow]; return; }
+    int density = std::clamp(int([_prefs integerForKey:@"density"]),0,2);
+    NSMutableArray<SnowWindow *> *next = [NSMutableArray array];
+    for (NSScreen *screen in NSScreen.screens) {
+        SnowWindow *snow = nil;
+        for (SnowWindow *window in _overlays) {
+            if ([window matchesScreen:screen intensity:density continuous:_onlySnow]) {
+                snow = window;
+                break;
+            }
+        }
+        if (!snow) {
+            snow = [[SnowWindow alloc] initOnScreen:screen intensity:density duration:left];
 #ifndef SNOWDAY_TESTING
             [snow orderFrontRegardless];
 #endif
-            [screens addObject:snow];
         }
+        [next addObject:snow];
     }
-    _overlays = screens;
+    // Show replacements before retiring panels for changed or removed displays.
+    for (SnowWindow *old in _overlays) if (![next containsObject:old]) [old orderOut:nil];
+    _overlays = next;
+#ifndef SNOWDAY_TESTING
+    if (!next.count) _snowSpace = nil;
+    else if (!_snowSpace) _snowSpace = [SnowOverlaySpace new];
+    [self maintainSnowSpace:nil];
+#endif
 }
 - (void)applicationDidChangeScreenParameters:(NSNotification *)note {
     if (_onlySnow || _mode == Show) [self rebuildSnow];

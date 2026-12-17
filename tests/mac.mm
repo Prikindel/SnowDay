@@ -37,6 +37,40 @@ static void checkAudio(NSData *bank) {
 }
 
 @implementation SnowDay (Checks)
+// Optional WindowServer integration test. Only order fully transparent panels.
+// No need to switch the user's desktop or capture the screen.
+- (void)checkOverlaySpace {
+    for (int pass=0; pass<2; ++pass) @autoreleasepool {
+        NSMutableArray<SnowWindow *> *panels = [NSMutableArray array];
+        for (NSScreen *screen in NSScreen.screens) {
+            SnowWindow *panel = [[SnowWindow alloc] initOnScreen:screen intensity:1 duration:0];
+            panel.contentView.layer.sublayers = nil;
+            [panel orderFrontRegardless];
+            [panels addObject:panel];
+        }
+        assert(panels.count);
+        _overlays = panels;
+        [self maintainSnowSpace:nil];
+        for (SnowWindow *panel in panels)
+            assert(panel.collectionBehavior & NSWindowCollectionBehaviorCanJoinAllSpaces);
+        _snowSpace = [SnowOverlaySpace new];
+        assert(_snowSpace);
+        __weak SnowOverlaySpace *active = _snowSpace;
+        [self maintainSnowSpace:nil];
+        [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.15]];
+        for (SnowWindow *panel in panels) {
+            assert(panel.isVisible && [_snowSpace containsPanel:panel]);
+            assert(!(panel.collectionBehavior & NSWindowCollectionBehaviorCanJoinAllSpaces));
+            assert(!panel.isKeyWindow && panel.ignoresMouseEvents);
+        }
+        [self maintainSnowSpace:nil];
+        for (SnowWindow *panel in panels) assert([_snowSpace containsPanel:panel]);
+        [self clearSnow];
+        assert(!active && !_overlays);
+        for (SnowWindow *panel in panels) assert(!panel.isVisible);
+    }
+    puts("WindowServer: shared floating space, AppKit fallback, repeat attachment and teardown OK");
+}
 - (void)checkWithBank:(NSData *)bank {
     _bank = bank;
     _mode = Idle;
@@ -126,6 +160,16 @@ static void checkAudio(NSData *bank) {
     for (NSScreen *screen in NSScreen.screens) {
         SnowWindow *snow = [[SnowWindow alloc] initOnScreen:screen intensity:1 duration:60];
         assert(snow.ignoresMouseEvents && !snow.opaque && NSEqualRects(snow.frame,screen.frame));
+        assert((snow.styleMask & NSWindowStyleMaskNonactivatingPanel) && !snow.hidesOnDeactivate);
+        assert(!snow.canBecomeKeyWindow && !snow.canBecomeMainWindow);
+        assert(snow.level==CGWindowLevelForKey(kCGOverlayWindowLevelKey));
+        auto flags = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorStationary |
+                     NSWindowCollectionBehaviorIgnoresCycle | NSWindowCollectionBehaviorFullScreenAuxiliary |
+                     NSWindowCollectionBehaviorCanJoinAllApplications;
+        assert((snow.collectionBehavior & flags)==flags);
+        assert([snow matchesScreen:screen intensity:1 continuous:NO]);
+        assert(![snow matchesScreen:screen intensity:1 continuous:YES]);
+        assert(![snow matchesScreen:screen intensity:2 continuous:NO]);
         assert(snow.contentView.layer.sublayers.count >= 30);
         assert([snow.contentView.layer.sublayers.firstObject animationForKey:@"fall"]);
         for (CALayer *flake in snow.contentView.layer.sublayers) {
@@ -159,9 +203,23 @@ static void checkAudio(NSData *bank) {
     [self menuNeedsUpdate:menu];
     assert([menu itemWithTitle:@"Выключить снежинки"].action==@selector(toggleSnow:));
     _finish=NSProcessInfo.processInfo.systemUptime-100;
-    [self applicationDidChangeScreenParameters:[NSNotification notificationWithName:NSApplicationDidChangeScreenParametersNotification object:NSApp]];
-    assert(_overlays.count==NSScreen.screens.count);
+    NSNotification *changed = [NSNotification notificationWithName:NSApplicationDidChangeScreenParametersNotification object:NSApp];
+    NSArray<SnowWindow *> *original = _overlays;
+    CALayer *flake = original.firstObject.contentView.layer.sublayers.firstObject;
+    _overlays = original.reverseObjectEnumerator.allObjects;
+    for (int i=0; i<10; ++i) [self applicationDidChangeScreenParameters:changed];
+    assert([_overlays isEqualToArray:original]);
+    assert(_overlays.firstObject.contentView.layer.sublayers.firstObject==flake);
+    assert([flake animationForKey:@"fall"]);
+    // Resize a single offscreen panel. All other displays must keep falling.
+    NSRect smaller = NSInsetRect(original.firstObject.frame,8,8);
+    [original.firstObject setFrame:smaller display:NO];
+    [self applicationDidChangeScreenParameters:changed];
+    assert(_overlays.count==NSScreen.screens.count && _overlays.firstObject!=original.firstObject);
+    for (NSUInteger i=1; i<original.count; ++i) assert(_overlays[i]==original[i]);
+    original = _overlays;
     [self density:[menu itemWithTitle:@"Густота снега"].submenu.itemArray.lastObject];
+    for (SnowWindow *window in _overlays) assert(![original containsObject:window]);
     assert(_overlays.count && ![_overlays.firstObject.contentView.layer animationForKey:@"fade"]);
     [self windowWillClose:[NSNotification notificationWithName:NSWindowWillCloseNotification object:_panel]];
     assert(_onlySnow && _overlays.count);
@@ -171,7 +229,13 @@ static void checkAudio(NSData *bank) {
     _automatic=YES;
     [self startShow:nil];
     assert(_timer && _mode==Show && [_overlays.firstObject.contentView.layer animationForKey:@"fade"]);
+    original = _overlays;
+    NSTimeInterval deadline = _finish;
+    [self applicationDidChangeScreenParameters:changed];
+    assert([_overlays isEqualToArray:original] && _finish==deadline);
     [self toggleSnow:nil];
+    assert(_overlays.firstObject!=original.firstObject && ![_overlays.firstObject.contentView.layer animationForKey:@"fade"]);
+    puts("Space overlay flags, unchanged layers, per-display resize and greeting deadline OK");
     assert(!_automatic && _onlySnow && _overlays.count && !_timer && !_player && !_backing && !_envelope);
     [self toggleSnow:nil];
     assert(!_overlays && !_timer && !_onlySnow);
@@ -300,6 +364,7 @@ int main() {
         checkAudio(bank);
         [NSApplication sharedApplication];
         [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+        if (getenv("SNOWDAY_TEST_SPACES")) [[SnowDay new] checkOverlaySpace];
         [[SnowDay new] checkWithBank:bank];
         [[ArrivalProbe new] checkArrivalsWithBank:bank];
     }
