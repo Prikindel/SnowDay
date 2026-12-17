@@ -1,8 +1,10 @@
 # SnowDay Personal
 
-- [Скачать для Windows 10/11 x64](https://github.com/Prikindel/SnowDay/releases/download/personal-1.1.0/SnowDay-Personal-Windows-x64.zip)
-- [Скачать для macOS 13 и новее, Apple Silicon и Intel](https://github.com/Prikindel/SnowDay/releases/download/personal-1.1.0/SnowDay-Personal-macOS.zip)
+- [SnowDay Personal 1.1.0 для Windows 10/11 x64](https://github.com/Prikindel/SnowDay/releases/download/personal-1.1.0/SnowDay-Personal-Windows-x64.zip)
+- [SnowDay Personal 1.1.1 для macOS 13 и новее, Apple Silicon и Intel](https://github.com/Prikindel/SnowDay/releases/download/personal-1.1.0/SnowDay-Personal-macOS.zip)
 - [Контрольные суммы SHA-256](https://github.com/Prikindel/SnowDay/releases/download/personal-1.1.0/SHA256SUMS.txt)
+
+**В SnowDay Personal 1.1.1 для Mac** густота снега меняется сразу, без перезапуска анимации. Прежняя ссылка на ZIP сохранена.
 
 В подборке 14 песен, 8 инструментальных записей и 366 поздравлений голосом Светы. На 31 декабря назначена «Новогодняя» Дискотеки Аварии, на 1 января — Happy New Year группы ABBA. Переключатель «Только снег» работает без звука и таймера.
 
