@@ -1,6 +1,6 @@
 # Code signing policy
 
-**The Windows executable for SnowDay 1.1.0 is unsigned.** SnowDay is seeking approval from the SignPath Foundation for future releases. The foundation has not approved or signed this release. Check the [release notes](https://github.com/Prikindel/SnowDay/releases) for the status of each download.
+**The Windows executable for SnowDay 1.1.0 is unsigned.** The project does not currently have a signing certificate from the SignPath Foundation. Check the [release notes](https://github.com/Prikindel/SnowDay/releases) for the status of each download.
 
 ## Who reviews releases
 
@@ -12,10 +12,10 @@ Only the SnowDay project’s own Windows executable, built from reviewed source 
 
 1. Build on a GitHub-hosted Windows runner from the reviewed release tag. Match the binary's product name, original filename and version to SnowDay, SnowDay.exe and the tag.
 2. Run the tests and upload only the unsigned executable as a GitHub Actions artifact. Record the commit, run, artifact and SHA-256 digest.
-3. Once SignPath access is approved and configured, submit that artifact through the trusted GitHub integration. The approver checks the source, workflow and build results before manually approving the request.
+3. If SignPath access is approved and configured, submit that artifact through the trusted GitHub integration. The approver checks the source, workflow and build results before manually approving the request.
 4. Verify the returned Authenticode signature and timestamp before publishing. Create the portable archive from that same executable, then calculate checksums for both downloads.
 
-## Planned signing provider
+## SignPath attribution for future signed releases
 
 The following attribution applies only to releases explicitly marked as signed under this program.
 
