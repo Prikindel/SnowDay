@@ -1,6 +1,7 @@
 #import "Scene.h"
 #import <QuartzCore/QuartzCore.h>
 #include "../src/snow.h"
+#include <dlfcn.h>
 
 namespace {
 NSColor *rgb(int c, CGFloat alpha = 1) {
@@ -104,21 +105,46 @@ static id makeSprite(int radius, int type, int density) {
     return CFBridgingRelease(image);
 }
 
-@implementation SnowWindow
+@implementation SnowWindow {
+    NSNumber *_displayID;
+    NSSize _sceneSize;
+    CGFloat _sceneScale;
+    int _intensity;
+    BOOL _continuous;
+}
+- (BOOL)canBecomeKeyWindow { return NO; }
+- (BOOL)canBecomeMainWindow { return NO; }
+- (BOOL)matchesScreen:(NSScreen *)screen intensity:(int)intensity continuous:(BOOL)continuous {
+    // AppKit can replace NSScreen instances and move an existing window.
+    // The animation's coordinates and sprite scale were fixed at creation.
+    return [_displayID isEqual:screen.deviceDescription[@"NSScreenNumber"]] &&
+           NSEqualRects(self.frame,screen.frame) && NSEqualSizes(_sceneSize,screen.frame.size) &&
+           _sceneScale == screen.backingScaleFactor && _intensity == intensity && _continuous == continuous;
+}
 - (instancetype)initOnScreen:(NSScreen *)screen intensity:(int)intensity duration:(double)seconds {
     NSRect bounds = screen.frame;
-    self = [super initWithContentRect:bounds styleMask:NSWindowStyleMaskBorderless
+    self = [super initWithContentRect:bounds
+                            styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
                               backing:NSBackingStoreBuffered defer:NO];
     if (!self) return nil;
+    _displayID = screen.deviceDescription[@"NSScreenNumber"];
+    _sceneSize = bounds.size;
+    _sceneScale = screen.backingScaleFactor;
+    _intensity = intensity;
+    _continuous = seconds <= 0;
+    self.hidesOnDeactivate = NO;
+    self.excludedFromWindowsMenu = YES;
     self.backgroundColor = NSColor.clearColor;
     self.opaque = NO;
     self.hasShadow = NO;
     self.ignoresMouseEvents = YES;
     self.releasedWhenClosed = NO;
-    self.level = NSStatusWindowLevel - 1;
+    // Keep a single nonactivating overlay per display across Spaces, including
+    // other apps' full-screen windows and Stage Manager sets.
+    self.level = CGWindowLevelForKey(kCGOverlayWindowLevelKey);
     self.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces |
         NSWindowCollectionBehaviorStationary | NSWindowCollectionBehaviorIgnoresCycle |
-        NSWindowCollectionBehaviorFullScreenAuxiliary;
+        NSWindowCollectionBehaviorFullScreenAuxiliary | NSWindowCollectionBehaviorCanJoinAllApplications;
     self.animationBehavior = NSWindowAnimationBehaviorNone;
     self.contentView.wantsLayer = YES;
     CALayer *root = self.contentView.layer;
@@ -174,5 +200,75 @@ static id makeSprite(int radius, int type, int density) {
     }
     [CATransaction commit];
     return self;
+}
+@end
+
+// AppKit's canJoinAllSpaces still composites the panel with the sliding
+// desktops. When available, use one application-owned floating space for
+// the snow panels. Never operate on a user's desktop or another app's window.
+// SkyLight is private; missing symbols or unexpected results keep AppKit's
+// standard all-Spaces behavior. Resolve once, without a hard link dependency.
+namespace {
+struct SpaceAPI {
+    using ID = uint64_t;
+    template<class T> static T symbol(const char *name) {
+        return reinterpret_cast<T>(dlsym(RTLD_DEFAULT,name));
+    }
+    int (*connection)() = symbol<decltype(connection)>("SLSMainConnectionID");
+    ID (*create)(int,int,CFDictionaryRef) = symbol<decltype(create)>("SLSSpaceCreate");
+    void (*destroy)(int,ID) = symbol<decltype(destroy)>("SLSSpaceDestroy");
+    int (*type)(int,ID) = symbol<decltype(type)>("SLSSpaceGetType");
+    CGError (*level)(int,ID,int) = symbol<decltype(level)>("SLSSpaceSetAbsoluteLevel");
+    CGError (*show)(int,CFArrayRef) = symbol<decltype(show)>("SLSShowSpaces");
+    CGError (*attach)(int,ID,CFArrayRef,int) = symbol<decltype(attach)>("SLSSpaceAddWindowsAndRemoveFromSpaces");
+    CFArrayRef (*memberships)(int,int,CFArrayRef) = symbol<decltype(memberships)>("SLSCopySpacesForWindows");
+    bool available() const {
+        return connection && create && destroy && type && level && show && attach && memberships;
+    }
+};
+const SpaceAPI &spaceAPI() {
+    static const SpaceAPI api;
+    return api;
+}
+}
+
+@implementation SnowOverlaySpace {
+    int _connection;
+    SpaceAPI::ID _space;
+}
+- (instancetype)init {
+    self = [super init];
+    if (!self) return nil;
+    const auto &api = spaceAPI();
+    if (!api.available()) return nil;
+    _connection = api.connection();
+    if (!_connection) return nil;
+    // Create a floating space (kind 1), separate from managed desktops.
+    _space = api.create(_connection,1,nullptr);
+    if (!_space || api.type(_connection,_space)!=3 ||
+        api.level(_connection,_space,0)!=kCGErrorSuccess ||
+        api.show(_connection,(__bridge CFArrayRef)@[@(_space)])!=kCGErrorSuccess) return nil;
+    return self;
+}
+- (void)dealloc {
+    if (_space) spaceAPI().destroy(_connection,_space);
+}
+- (BOOL)containsPanel:(SnowWindow *)panel {
+    // Include auxiliary spaces in the query, otherwise this layer is omitted.
+    constexpr int allSpaces = 0xf;
+    NSArray *ids = @[@(panel.windowNumber)];
+    NSArray *spaces = CFBridgingRelease(spaceAPI().memberships(_connection,allSpaces,(__bridge CFArrayRef)ids));
+    return spaces.count==1 && [spaces.firstObject isEqual:@(_space)];
+}
+- (void)pinPanel:(SnowWindow *)panel {
+    if (!panel.isVisible || panel.windowNumber<=0 || [self containsPanel:panel]) return;
+    // Do not let AppKit also attach the same panel to individual desktops.
+    panel.collectionBehavior &= ~NSWindowCollectionBehaviorCanJoinAllSpaces;
+    NSArray *ids = @[@(panel.windowNumber)];
+    constexpr int managedSpaces = 0x7;
+    if (spaceAPI().attach(_connection,_space,(__bridge CFArrayRef)ids,managedSpaces)!=kCGErrorSuccess ||
+        ![self containsPanel:panel]) {
+        panel.collectionBehavior |= NSWindowCollectionBehaviorCanJoinAllSpaces;
+    }
 }
 @end
