@@ -217,6 +217,81 @@ static void checkAudio(NSData *bank) {
     puts("Muted playback, autoplay, stop, selection, personal folder, fallback, menu and snow OK");
 }
 @end
+// Exercise the real event handlers with isolated preferences and a fake
+// session. Never send a system-wide lock notification or change the clock.
+@interface ArrivalProbe : SnowDay {
+    BOOL _enabled;
+    snow::Date _date;
+    Arrival::Desktop _desktop;
+}
+@end
+@implementation ArrivalProbe
+- (BOOL)autoEnabled { return _enabled; }
+- (snow::Date)currentDate { return _date; }
+- (Arrival::Desktop)desktopState { return _desktop; }
+- (void)checkArrivalsWithBank:(NSData *)bank {
+    _bank = bank;
+    NSString *suite = [@"io.github.prikindel.SnowDay.SessionTests." stringByAppendingString:NSUUID.UUID.UUIDString];
+    _prefs = [[NSUserDefaults alloc] initWithSuiteName:suite];
+    [_prefs registerDefaults:@{@"volume":@0,@"music":@NO,@"voice":@NO}];
+    _date = {2026,12,30};
+    _mode = Idle;
+    _desktop = Arrival::Desktop::ready;
+    [self arrived:nil];
+    assert(!_arrivalTimer); // disabled
+    _enabled = YES;
+    [self arrived:nil];
+    assert(_arrivalTimer && !_timer && !_overlays && !_player && ![_prefs integerForKey:@"last"]);
+    [self sessionInactive:nil];
+    assert(!_arrivalTimer && !_arrival.day);
+    _desktop = Arrival::Desktop::locked;
+    [self arrived:nil];
+    _arrival.due=uptimeMs();
+    [_arrivalTimer fire];
+    assert(!_arrivalTimer && _mode==Idle && ![_prefs integerForKey:@"last"]);
+    _desktop = Arrival::Desktop::ready;
+    [self arrived:nil];
+    _enabled = NO;
+    [_arrivalTimer fire];
+    assert(!_arrivalTimer && _mode==Idle && ![_prefs integerForKey:@"last"]);
+    _enabled = YES;
+    [_prefs setBool:YES forKey:@"voice"];
+    [_prefs setBool:YES forKey:@"music"];
+    [self arrived:nil];
+    NSTimer *first = _arrivalTimer;
+    [self arrived:nil];
+    assert(!first.valid && _arrivalTimer.valid && _mode==Idle);
+    uint64_t due=_arrival.due;
+    while (_mode==Idle && uptimeMs()<due+2500) {
+        [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.05]];
+    }
+    assert(uptimeMs()>=due && _mode==Show && _automatic && !_arrivalTimer && !_panel);
+    assert(_overlays.count && [_prefs integerForKey:@"last"]==_date.key());
+    assert(_player.isPlaying && _player.volume==0);
+    [self sessionInactive:nil];
+    assert(!_timer && !_overlays && !_automatic && _mode==Idle && !_player && !_backing);
+    [self arrived:nil];
+    assert(!_arrivalTimer);
+    _date = {2026,12,31};
+    assert(!_arrivalTimer); // remaining signed in across midnight
+    [self toggleSnow:nil];
+    [self arrived:nil];
+    _arrival.due=uptimeMs();
+    [_arrivalTimer fire];
+    assert(_automatic && _mode==Show && _onlySnow && _day==1);
+    [self endShow:nil];
+    assert(_mode==Idle && _onlySnow && _overlays.count && !_timer && !_panel);
+    [self toggleSnow:nil];
+    _date = {2027,1,1};
+    [self arrived:nil];
+    [self skip:nil];
+    [self arrived:nil];
+    assert(!_arrivalTimer && !_overlays && _mode==Idle && [_prefs integerForKey:@"skip"]==_date.key());
+    [_prefs removePersistentDomainForName:suite];
+    puts("macOS login/unlock delay, cancellation, disabled startup, daily guard and silent snow restoration OK");
+}
+@end
+
 int main() {
     @autoreleasepool {
         NSString *path = [NSBundle.mainBundle pathForResource:@"voice" ofType:@"bin"];
@@ -226,5 +301,6 @@ int main() {
         [NSApplication sharedApplication];
         [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
         [[SnowDay new] checkWithBank:bank];
+        [[ArrivalProbe new] checkArrivalsWithBank:bank];
     }
 }

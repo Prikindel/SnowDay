@@ -5,11 +5,14 @@
 #import "Scene.h"
 #import "Library.h"
 #include "../src/rotation.h"
+#include "../src/arrival.h"
 #include <ctime>
 #include <cwchar>
 
 namespace {
 enum Mode { Music, Voice, Show, Idle };
+using snow::Arrival;
+uint64_t uptimeMs() { return uint64_t(NSProcessInfo.processInfo.systemUptime*1000); }
 constexpr int counts[] = {snow::tracks,snow::greetings};
 snow::Date today() {
     time_t now = time(nullptr);
@@ -60,6 +63,9 @@ BOOL loginLaunch() {
     BOOL _vocalAlbum;
     Mode _mode;
     BOOL _sequence, _automatic;
+    Arrival _arrival;
+    NSTimer *_arrivalTimer;
+    int _selectionDate;
     NSTimer *_timer;
     NSArray<SnowWindow *> *_overlays;
     NSTimeInterval _finish;
@@ -68,16 +74,12 @@ BOOL loginLaunch() {
 @end
 
 @implementation SnowDay
+- (snow::Date)currentDate { return today(); }
 - (void)applicationDidFinishLaunching:(NSNotification *)note {
-    _automatic = loginLaunch();
+    BOOL atLogin = loginLaunch();
     _mode = Idle;
     _prefs = NSUserDefaults.standardUserDefaults;
     [_prefs registerDefaults:@{@"volume":@.55, @"music":@YES, @"voice":@YES, @"density":@1}];
-    auto date = today();
-    if (_automatic && !date.shouldGreet([_prefs integerForKey:@"last"],[_prefs integerForKey:@"skip"])) {
-        [NSApp terminate:nil];
-        return;
-    }
     NSURL *url = [NSBundle.mainBundle URLForResource:@"voice" withExtension:@"bin"];
     if (url) _bank = [NSData dataWithContentsOfURL:url options:NSDataReadingMappedIfSafe error:nil];
     if (!_bank) {
@@ -96,15 +98,91 @@ BOOL loginLaunch() {
     [root.submenu addItemWithTitle:@"Закрыть окно" action:@selector(performClose:) keyEquivalent:@"w"];
     menuAction(root.submenu,@"Завершить SnowDay",NSApp,@selector(terminate:),@"q");
     NSApp.mainMenu = main;
-    [self selectDate:date];
-    if (_automatic) {
-        [self startShow:nil];
-        if (_mode == Show) [_prefs setInteger:date.key() forKey:@"last"];
+    [self observeSession];
+    if (atLogin) {
+        [self arrived:nil];
     } else if ([NSProcessInfo.processInfo.arguments containsObject:@"--snow-only"]) {
         [self toggleSnow:nil];
     } else {
         [self showPanel:nil];
     }
+}
+- (BOOL)autoEnabled {
+    return SMAppService.mainAppService.status == SMAppServiceStatusEnabled;
+}
+- (Arrival::Desktop)desktopState {
+    NSDictionary *session = CFBridgingRelease(CGSessionCopyCurrentDictionary());
+    if (!session) return Arrival::Desktop::unavailable;
+    // The lock key is absent in an unlocked session. Never infer an unlock
+    // from this key alone: only a login or screenIsUnlocked arms the timer.
+    if ([session[@"CGSSessionScreenIsLocked"] boolValue]) return Arrival::Desktop::locked;
+    return [session[(__bridge NSString *)kCGSessionOnConsoleKey] boolValue] &&
+           [session[(__bridge NSString *)kCGSessionLoginDoneKey] boolValue]
+           ? Arrival::Desktop::ready : Arrival::Desktop::unavailable;
+}
+- (void)observeSession {
+    // macOS sends these distributed notifications separately from display
+    // wake. Neither a wake nor returning to an app authorizes playback.
+    NSDistributedNotificationCenter *dist = NSDistributedNotificationCenter.defaultCenter;
+    [dist addObserver:self selector:@selector(arrived:) name:@"com.apple.screenIsUnlocked"
+               object:nil suspensionBehavior:NSNotificationSuspensionBehaviorDeliverImmediately];
+    [dist addObserver:self selector:@selector(sessionInactive:) name:@"com.apple.screenIsLocked"
+               object:nil suspensionBehavior:NSNotificationSuspensionBehaviorDeliverImmediately];
+    NSNotificationCenter *workspace = NSWorkspace.sharedWorkspace.notificationCenter;
+    for (NSString *name in @[NSWorkspaceWillSleepNotification,NSWorkspaceScreensDidSleepNotification,
+                             NSWorkspaceSessionDidResignActiveNotification]) {
+        [workspace addObserver:self selector:@selector(sessionInactive:) name:name object:nil];
+    }
+}
+- (void)cancelArrival {
+    [_arrivalTimer invalidate];
+    _arrivalTimer = nil;
+    _arrival.cancel();
+}
+- (void)sessionInactive:(NSNotification *)note {
+    [self cancelArrival];
+    if (_automatic && _mode==Show) [self endShow:nil];
+}
+- (void)scheduleArrival:(NSTimeInterval)delay {
+    [_arrivalTimer invalidate];
+    _arrivalTimer = [NSTimer scheduledTimerWithTimeInterval:delay target:self
+                       selector:@selector(tryGreeting:) userInfo:nil repeats:NO];
+}
+- (void)arrived:(NSNotification *)note {
+    if (![self autoEnabled] || _mode==Show) return;
+    if (_arrival.arm([self currentDate],int([_prefs integerForKey:@"last"]),int([_prefs integerForKey:@"skip"]),uptimeMs()))
+        [self scheduleArrival:Arrival::delayMs/1000.];
+}
+- (void)tryGreeting:(NSTimer *)timer {
+    if (timer != _arrivalTimer) return;
+    _arrivalTimer = nil;
+    if (![self autoEnabled] || _mode==Show) {
+        [self cancelArrival];
+        return;
+    }
+    auto date=[self currentDate];
+    auto action=_arrival.check(date,int([_prefs integerForKey:@"last"]),int([_prefs integerForKey:@"skip"]),
+                               uptimeMs(),[self desktopState]);
+    if (action==Arrival::Action::retry) {
+        [self scheduleArrival:.5];
+        return;
+    }
+    if (action!=Arrival::Action::play) return;
+    _automatic = YES;
+    [self selectDate:date];
+    if ([self desktopState]!=Arrival::Desktop::ready || [self currentDate].key()!=date.key()) {
+        _automatic = NO;
+        return;
+    }
+    [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+    [self startShow:nil];
+    if (_mode==Show && (_overlays.count || _player || _backing))
+        [_prefs setInteger:date.key() forKey:@"last"];
+}
+- (void)applicationWillTerminate:(NSNotification *)note {
+    [self cancelArrival];
+    [NSDistributedNotificationCenter.defaultCenter removeObserver:self];
+    [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:self];
 }
 - (void)message:(NSString *)title detail:(NSString *)detail {
     NSAlert *alert = [[NSAlert alloc] init];
@@ -116,6 +194,7 @@ BOOL loginLaunch() {
     return mode==Music && _files.count ? int(_files.count) : counts[mode];
 }
 - (void)selectDate:(snow::Date)date {
+    _selectionDate = date.key();
     [self reloadMusic];
     // Honor the two calendar specials at login even after a manual preview
     // of an instrumental album. Do not overwrite the saved music source.
@@ -283,9 +362,11 @@ BOOL loginLaunch() {
     [_panel center];
 }
 - (void)showPanel:(id)sender {
+    [self cancelArrival];
     _automatic = NO;
     if (_mode == Show) [self stopPlayback];
     if (!_panel) [self buildPanel];
+    if (_selectionDate != [self currentDate].key()) [self selectDate:[self currentDate]];
     [self updateControls];
     [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
     [_panel deminiaturize:nil];
@@ -298,7 +379,7 @@ BOOL loginLaunch() {
 }
 - (void)windowWillClose:(NSNotification *)note {
     if (note.object != _panel) return;
-    if (_onlySnow) {
+    if (_onlySnow || [self autoEnabled]) {
         [self stopPlayback];
         [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
     } else [NSApp terminate:nil];
@@ -353,7 +434,7 @@ BOOL loginLaunch() {
 }
 - (void)resetToday:(id)sender {
     [self stopPlayback];
-    auto date = today();
+    auto date = [self currentDate];
     [self selectDate:date];
     [self updateControls];
 }
@@ -433,7 +514,7 @@ BOOL loginLaunch() {
         [self updateMusic:nil];
     }
     if (voice || !_backing) {
-        int base = _files.count ? today().song(snow::tracks) : _track;
+        int base = _files.count ? [self currentDate].song(snow::tracks) : _track;
         NSData *wave = snow::audio(_bank,base,_day,music && !_backing,voice);
         if (![self play:wave at:position]) _speechSeconds = 0;
     }
@@ -475,6 +556,7 @@ BOOL loginLaunch() {
     _overlays = nil;
 }
 - (void)toggleSnow:(id)sender {
+    [self cancelArrival];
     _automatic = NO;
     _onlySnow = !_onlySnow;
     [self stopPlayback];
@@ -493,7 +575,9 @@ BOOL loginLaunch() {
         int density = std::clamp(int([_prefs integerForKey:@"density"]),0,2);
         for (NSScreen *screen in NSScreen.screens) {
             SnowWindow *snow = [[SnowWindow alloc] initOnScreen:screen intensity:density duration:left];
+#ifndef SNOWDAY_TESTING
             [snow orderFrontRegardless];
+#endif
             [screens addObject:snow];
         }
     }
@@ -503,7 +587,9 @@ BOOL loginLaunch() {
     if (_onlySnow || _mode == Show) [self rebuildSnow];
 }
 - (void)startShow:(id)sender {
+    [self cancelArrival];
     [self stopPlayback];
+    if (!_automatic && _selectionDate!=[self currentDate].key()) [self selectDate:[self currentDate]];
     _mode = Show;
     [_panel orderOut:nil];
     _finish = NSProcessInfo.processInfo.systemUptime + snow::duration;
@@ -514,12 +600,19 @@ BOOL loginLaunch() {
 }
 - (void)endShow:(id)sender {
     [self stopPlayback];
-    if (_automatic) [NSApp terminate:nil];
-    else [self showPanel:nil];
+    if (_automatic) {
+        _automatic = NO;
+        if (!_onlySnow && ![self autoEnabled]) [NSApp terminate:nil];
+    } else [self showPanel:nil];
 }
 - (void)skip:(id)sender {
-    [_prefs setInteger:today().key() forKey:@"skip"];
-    [NSApp terminate:nil];
+    [_prefs setInteger:[self currentDate].key() forKey:@"skip"];
+    [self cancelArrival];
+    _automatic = _onlySnow = NO;
+    [self stopPlayback];
+    [_panel orderOut:nil];
+    [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+    if (![self autoEnabled]) [NSApp terminate:nil];
 }
 - (void)togglePart:(NSMenuItem *)item {
     NSString *key = item.representedObject;
@@ -552,6 +645,10 @@ BOOL loginLaunch() {
     }
     if (error) [self message:@"Не удалось изменить автозапуск" detail:error.localizedDescription];
     [self updateLogin];
+    if (![self autoEnabled]) {
+        [self cancelArrival];
+        if (!_panel.visible && !_onlySnow && _mode==Idle) [NSApp terminate:nil];
+    }
 }
 - (void)cleanup:(id)sender {
     NSAlert *alert = [[NSAlert alloc] init];

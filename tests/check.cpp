@@ -1,4 +1,4 @@
-#include "../src/calendar.h"
+#include "../src/arrival.h"
 #include "../src/mixer.h"
 #include <cassert>
 #include <cstdio>
@@ -11,6 +11,41 @@
 #include <iterator>
 
 using namespace snow;
+
+static void checkArrivals() {
+    using Action=Arrival::Action;
+    using Desktop=Arrival::Desktop;
+    Arrival a;
+    Date d{2026,12,30}, eve{2026,12,31}, jan{2027,1,1};
+    assert(!a.arm({2026,11,30},0,0,0));
+    assert(a.check(d,0,0,10000,Desktop::ready)==Action::stop); // waking is not an arrival
+    assert(a.arm(d,0,0,10000));
+    assert(a.check(d,0,0,12000,Desktop::locked)==Action::stop); // automatic Windows sign-in
+    assert(a.check(d,0,0,13000,Desktop::ready)==Action::stop);
+    assert(a.arm(d,0,0,14000));
+    a.cancel(); // suspended or relocked before the timer fired
+    assert(a.check(d,0,0,16000,Desktop::ready)==Action::stop);
+    assert(a.arm(d,0,0,17000));
+    assert(a.arm(d,0,0,18000)); // duplicate notification resets the same timer
+    assert(a.check(d,0,0,19999,Desktop::ready)==Action::retry);
+    assert(a.check(d,0,0,20000,Desktop::unavailable)==Action::retry);
+    assert(a.check(d,0,0,20500,Desktop::ready)==Action::play);
+    assert(a.check(d,0,0,20501,Desktop::ready)==Action::stop);
+    assert(!a.arm(d,d.key(),0,21000));
+    assert(!a.arm(d,0,d.key(),22000));
+    assert(a.arm(eve,d.key(),0,23000));
+    assert(a.check(eve,d.key(),eve.key(),25000,Desktop::ready)==Action::stop);
+    assert(a.arm(eve,d.key(),0,26000));
+    assert(a.check(eve,eve.key(),0,28000,Desktop::ready)==Action::stop);
+    assert(a.arm(eve,d.key(),0,29000));
+    assert(a.check(eve,d.key(),0,70000,Desktop::ready)==Action::stop);
+    assert(a.arm(eve,d.key(),0,71000));
+    assert(a.check(jan,d.key(),0,73000,Desktop::ready)==Action::stop); // midnight
+    assert(a.arm(jan,eve.key(),0,74000));
+    assert(a.check(jan,eve.key(),0,76000,Desktop::ready)==Action::play);
+    assert(!a.arm({2027,1,2},jan.key(),0,77000));
+    std::puts("Daily login and unlock, locked desktop, sleep, skip, midnight and duplicate events OK");
+}
 
 static void checkSnowContrast() {
     Snowfall field;
@@ -88,6 +123,7 @@ int main(int argc,char** argv) {
         assert(peak>.1 && peak<1.2f);
     }
     std::puts("31 distinct scores, calendar, leap years, auto-start limits OK");
+    checkArrivals();
     checkSnowContrast();
     for (int intensity=0;intensity<3;++intensity) {
         Field field;
