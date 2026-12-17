@@ -11,6 +11,34 @@
 #include <iterator>
 
 using namespace snow;
+
+static void checkSnowContrast() {
+    Snowfall field;
+    for (int h : {720,1080,2160}) {
+        field.reset(h*16/9,h,1,42);
+        for (int type=0; type<5; ++type) for (int density : {1,2}) {
+            int r=field.radius(type), side=(2*r+1)*density;
+            std::vector<uint32_t> pixels(side*side);
+            for (int angle=0; angle<(type<3 ? 1 : 12); ++angle) {
+                drawSprite(pixels.data(),r,type,angle*1.04719755f/12,density);
+                int bright=0, shaded=0;
+                for (uint32_t p : pixels) {
+                    int a=p>>24, red=(p>>16)&255, green=(p>>8)&255, blue=p&255;
+                    assert(red<=a && green<=a && blue<=a);
+                    // Premultiplied luma is the change on black. A minus luma
+                    // is the change on white, before per-flake opacity.
+                    int luma=(54*red+183*green+19*blue)/256;
+                    bright += luma>=155;
+                    shaded += a-luma >= (type<3 ? 35 : 70);
+                }
+                assert(!pixels.front() && !pixels.back());
+                assert(bright>0 && shaded>=density*density*4);
+            }
+        }
+    }
+    std::puts("Snow contrast on white and black, all sizes and rotations at 1x and 2x OK");
+}
+
 int main(int argc,char** argv) {
     Date jan{2027,1,1}, dec{2026,12,16};
     assert(jan.daysLeft()==0 && jan.newYear() && jan.shouldGreet(0,0));
@@ -60,6 +88,7 @@ int main(int argc,char** argv) {
         assert(peak>.1 && peak<1.2f);
     }
     std::puts("31 distinct scores, calendar, leap years, auto-start limits OK");
+    checkSnowContrast();
     for (int intensity=0;intensity<3;++intensity) {
         Field field;
         for (auto size: {std::pair<int,int>{160,90},{1920,1080},{3840,2160}}) {

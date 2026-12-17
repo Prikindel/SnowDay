@@ -129,6 +129,10 @@ static void checkAudio(NSData *bank) {
         assert(snow.contentView.layer.sublayers.count >= 30);
         assert([snow.contentView.layer.sublayers.firstObject animationForKey:@"fall"]);
         for (CALayer *flake in snow.contentView.layer.sublayers) {
+            CGImageRef image = (__bridge CGImageRef)flake.contents;
+            assert(image && flake.contentsScale == std::round(screen.backingScaleFactor));
+            assert(CGImageGetWidth(image) == flake.bounds.size.width * flake.contentsScale);
+            assert(CGImageGetHeight(image) == flake.bounds.size.height * flake.contentsScale);
             CABasicAnimation *turn = (CABasicAnimation *)[flake animationForKey:@"turn"];
             if (!turn) continue; // Only the two largest flake types rotate.
             double angle = [turn.toValue doubleValue] - [turn.fromValue doubleValue];
