@@ -5,7 +5,8 @@
 @end
 
 @interface SnowWindow : NSPanel
-- (BOOL)matchesScreen:(NSScreen *)screen intensity:(int)intensity continuous:(BOOL)continuous;
+- (BOOL)matchesScreen:(NSScreen *)screen continuous:(BOOL)continuous;
+- (void)setIntensity:(int)intensity;
 - (instancetype)initOnScreen:(NSScreen *)screen intensity:(int)intensity duration:(double)seconds;
 @end
 

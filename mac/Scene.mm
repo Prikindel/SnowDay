@@ -110,16 +110,18 @@ static id makeSprite(int radius, int type, int density) {
     NSSize _sceneSize;
     CGFloat _sceneScale;
     int _intensity;
+    uint32_t _seed;
+    id _sprites[5];
     BOOL _continuous;
 }
 - (BOOL)canBecomeKeyWindow { return NO; }
 - (BOOL)canBecomeMainWindow { return NO; }
-- (BOOL)matchesScreen:(NSScreen *)screen intensity:(int)intensity continuous:(BOOL)continuous {
+- (BOOL)matchesScreen:(NSScreen *)screen continuous:(BOOL)continuous {
     // AppKit can replace NSScreen instances and move an existing window.
     // The animation's coordinates and sprite scale were fixed at creation.
     return [_displayID isEqual:screen.deviceDescription[@"NSScreenNumber"]] &&
            NSEqualRects(self.frame,screen.frame) && NSEqualSizes(_sceneSize,screen.frame.size) &&
-           _sceneScale == screen.backingScaleFactor && _intensity == intensity && _continuous == continuous;
+           _sceneScale == screen.backingScaleFactor && _continuous == continuous;
 }
 - (instancetype)initOnScreen:(NSScreen *)screen intensity:(int)intensity duration:(double)seconds {
     NSRect bounds = screen.frame;
@@ -130,7 +132,8 @@ static id makeSprite(int radius, int type, int density) {
     _displayID = screen.deviceDescription[@"NSScreenNumber"];
     _sceneSize = bounds.size;
     _sceneScale = screen.backingScaleFactor;
-    _intensity = intensity;
+    _intensity = -1;
+    _seed = arc4random();
     _continuous = seconds <= 0;
     self.hidesOnDeactivate = NO;
     self.excludedFromWindowsMenu = YES;
@@ -149,19 +152,45 @@ static id makeSprite(int radius, int type, int density) {
     self.contentView.wantsLayer = YES;
     CALayer *root = self.contentView.layer;
     root.masksToBounds = YES;
-    snow::Snowfall field;
-    field.reset(bounds.size.width,bounds.size.height,intensity,arc4random());
-    int density = std::max(1,int(std::round(screen.backingScaleFactor)));
-    id images[5];
-    for (int t = 0; t < 5; ++t) images[t] = makeSprite(field.radius(t),t,density);
+    [self setIntensity:intensity];
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
-    for (const auto &f : field.flakes) {
+    // A zero duration means continuous snow. Only timed greetings fade out.
+    if (seconds > 0) {
+        CAKeyframeAnimation *fade = [CAKeyframeAnimation animationWithKeyPath:@"opacity"];
+        fade.values = @[@0,@1,@1,@0];
+        fade.keyTimes = @[@0,@(std::min(.2,1./seconds)),@(std::max(.7,1.-1.9/seconds)),@1];
+        fade.duration = seconds;
+        fade.removedOnCompletion = NO;
+        fade.fillMode = kCAFillModeForwards;
+        [root addAnimation:fade forKey:@"fade"];
+    }
+    [CATransaction commit];
+    return self;
+}
+- (void)setIntensity:(int)intensity {
+    intensity = std::clamp(intensity,0,2);
+    if (_intensity == intensity) return;
+    _intensity = intensity;
+    // The generator uses intensity only to choose the count. Reusing the seed
+    // keeps the same prefix of flakes, including their trajectories and sizes.
+    snow::Snowfall field;
+    field.reset(_sceneSize.width,_sceneSize.height,intensity,_seed);
+    int density = std::max(1,int(std::round(_sceneScale)));
+    CALayer *root = self.contentView.layer;
+    NSArray<CALayer *> *existing = root.sublayers;
+    const NSUInteger count = field.flakes.size();
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    for (NSUInteger i=existing.count; i>count; --i) [existing[i-1] removeFromSuperlayer];
+    for (NSUInteger i=existing.count; i<count; ++i) {
+        const auto &f = field.flakes[i];
+        if (!_sprites[f.type]) _sprites[f.type] = makeSprite(field.radius(f.type),f.type,density);
         CALayer *flake = [CALayer layer];
         int side = 2*field.radius(f.type)+1;
         flake.contentsScale = density;
         flake.bounds = CGRectMake(0,0,side,side);
-        flake.contents = images[f.type];
+        flake.contents = _sprites[f.type];
         flake.opacity = f.light;
         [root addSublayer:flake];
         CAKeyframeAnimation *fall = [CAKeyframeAnimation animationWithKeyPath:@"position"];
@@ -188,18 +217,7 @@ static id makeSprite(int radius, int type, int density) {
             [flake addAnimation:turn forKey:@"turn"];
         }
     }
-    // A zero duration means continuous snow. Only timed greetings fade out.
-    if (seconds > 0) {
-        CAKeyframeAnimation *fade = [CAKeyframeAnimation animationWithKeyPath:@"opacity"];
-        fade.values = @[@0,@1,@1,@0];
-        fade.keyTimes = @[@0,@(std::min(.2,1./seconds)),@(std::max(.7,1.-1.9/seconds)),@1];
-        fade.duration = seconds;
-        fade.removedOnCompletion = NO;
-        fade.fillMode = kCAFillModeForwards;
-        [root addAnimation:fade forKey:@"fade"];
-    }
     [CATransaction commit];
-    return self;
 }
 @end
 

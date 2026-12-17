@@ -3,6 +3,7 @@
 #import "../mac/main.mm"
 #include <cassert>
 #include <set>
+#include "../src/snow.h"
 
 static void checkAudio(NSData *bank) {
     for (Mode mode : {Music,Voice}) {
@@ -37,14 +38,51 @@ static void checkAudio(NSData *bank) {
 }
 
 @implementation SnowDay (Checks)
+- (void)checkDensityMenu {
+    NSMenu *menu = [NSMenu new];
+    NSArray<SnowWindow *> *panels = _overlays;
+    NSTimer *timer = _timer;
+    NSTimeInterval deadline = _finish;
+    AVAudioPlayer *player = _player, *music = _backing;
+    assert(panels.count);
+    for (int level : {0, 2, 1, 1, 0, 2}) {
+        [self menuNeedsUpdate:menu];
+        NSMenu *choices = [menu itemWithTitle:@"Густота снега"].submenu;
+        assert(choices.numberOfItems==3 && [choices itemAtIndex:level].tag==level);
+        NSMutableArray *layers = [NSMutableArray array];
+        for (SnowWindow *panel in panels) [layers addObject:panel.contentView.layer.sublayers];
+        [choices performActionForItemAtIndex:level];
+        assert([_prefs integerForKey:@"density"]==level);
+        assert([panels isEqualToArray:_overlays] && _timer==timer && _finish==deadline);
+        assert(_player==player && _backing==music);
+        for (NSMenuItem *choice in choices.itemArray) assert(choice.state==(choice.tag==level));
+        for (NSUInteger i=0; i<panels.count; ++i) {
+            SnowWindow *panel=panels[i];
+            CALayer *root=panel.contentView.layer;
+            NSArray *before=layers[i], *after=root.sublayers;
+            snow::Snowfall field;
+            field.reset(panel.frame.size.width,panel.frame.size.height,level,1);
+            assert(after.count==field.flakes.size());
+            for (NSUInteger j=0; j<std::min(before.count,after.count); ++j) assert(before[j]==after[j]);
+            for (CALayer *flake in after) assert([flake animationForKey:@"fall"]);
+            assert(([root animationForKey:@"fade"]!=nil)==!_onlySnow);
+            if (_snowSpace) assert(panel.isVisible && [_snowSpace containsPanel:panel]);
+        }
+    }
+    [self menuNeedsUpdate:menu];
+    assert([menu itemWithTitle:@"Густота снега"].submenu.itemArray.lastObject.state==NSControlStateValueOn);
+    puts("Density menu: exact flake counts, same panels, retained layers, audio and deadline OK");
+}
 // Optional WindowServer integration test. Only order fully transparent panels.
 // No need to switch the user's desktop or capture the screen.
 - (void)checkOverlaySpace {
+    _prefs = [[NSUserDefaults alloc] initWithSuiteName:[@"io.github.prikindel.DensityTests." stringByAppendingString:NSUUID.UUID.UUIDString]];
+    _onlySnow = YES;
     for (int pass=0; pass<2; ++pass) @autoreleasepool {
         NSMutableArray<SnowWindow *> *panels = [NSMutableArray array];
         for (NSScreen *screen in NSScreen.screens) {
             SnowWindow *panel = [[SnowWindow alloc] initOnScreen:screen intensity:1 duration:0];
-            panel.contentView.layer.sublayers = nil;
+            panel.contentView.layer.hidden = YES;
             [panel orderFrontRegardless];
             [panels addObject:panel];
         }
@@ -65,6 +103,7 @@ static void checkAudio(NSData *bank) {
         }
         [self maintainSnowSpace:nil];
         for (SnowWindow *panel in panels) assert([_snowSpace containsPanel:panel]);
+        [self checkDensityMenu];
         [self clearSnow];
         assert(!active && !_overlays);
         for (SnowWindow *panel in panels) assert(!panel.isVisible);
@@ -167,9 +206,8 @@ static void checkAudio(NSData *bank) {
                      NSWindowCollectionBehaviorIgnoresCycle | NSWindowCollectionBehaviorFullScreenAuxiliary |
                      NSWindowCollectionBehaviorCanJoinAllApplications;
         assert((snow.collectionBehavior & flags)==flags);
-        assert([snow matchesScreen:screen intensity:1 continuous:NO]);
-        assert(![snow matchesScreen:screen intensity:1 continuous:YES]);
-        assert(![snow matchesScreen:screen intensity:2 continuous:NO]);
+        assert([snow matchesScreen:screen continuous:NO]);
+        assert(![snow matchesScreen:screen continuous:YES]);
         assert(snow.contentView.layer.sublayers.count >= 30);
         assert([snow.contentView.layer.sublayers.firstObject animationForKey:@"fall"]);
         for (CALayer *flake in snow.contentView.layer.sublayers) {
@@ -217,9 +255,7 @@ static void checkAudio(NSData *bank) {
     [self applicationDidChangeScreenParameters:changed];
     assert(_overlays.count==NSScreen.screens.count && _overlays.firstObject!=original.firstObject);
     for (NSUInteger i=1; i<original.count; ++i) assert(_overlays[i]==original[i]);
-    original = _overlays;
-    [self density:[menu itemWithTitle:@"Густота снега"].submenu.itemArray.lastObject];
-    for (SnowWindow *window in _overlays) assert(![original containsObject:window]);
+    [self checkDensityMenu];
     assert(_overlays.count && ![_overlays.firstObject.contentView.layer animationForKey:@"fade"]);
     [self windowWillClose:[NSNotification notificationWithName:NSWindowWillCloseNotification object:_panel]];
     assert(_onlySnow && _overlays.count);
@@ -233,6 +269,7 @@ static void checkAudio(NSData *bank) {
     NSTimeInterval deadline = _finish;
     [self applicationDidChangeScreenParameters:changed];
     assert([_overlays isEqualToArray:original] && _finish==deadline);
+    [self checkDensityMenu];
     [self toggleSnow:nil];
     assert(_overlays.firstObject!=original.firstObject && ![_overlays.firstObject.contentView.layer animationForKey:@"fade"]);
     puts("Space overlay flags, unchanged layers, per-display resize and greeting deadline OK");

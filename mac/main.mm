@@ -587,7 +587,8 @@ BOOL loginLaunch() {
     for (NSScreen *screen in NSScreen.screens) {
         SnowWindow *snow = nil;
         for (SnowWindow *window in _overlays) {
-            if ([window matchesScreen:screen intensity:density continuous:_onlySnow]) {
+            if ([window matchesScreen:screen continuous:_onlySnow]) {
+                [window setIntensity:density];
                 snow = window;
                 break;
             }
@@ -648,8 +649,12 @@ BOOL loginLaunch() {
     [self showAudioAt:position];
 }
 - (void)density:(NSMenuItem *)item {
-    [_prefs setInteger:item.tag forKey:@"density"];
-    if (_onlySnow || _mode == Show) [self rebuildSnow];
+    int intensity = std::clamp(int(item.tag),0,2);
+    [_prefs setInteger:intensity forKey:@"density"];
+    // Update the actual panels immediately, including those pinned to a
+    // floating space. Leave the greeting fade, audio and timer untouched.
+    for (SnowWindow *window in _overlays) [window setIntensity:intensity];
+    for (NSMenuItem *choice in item.menu.itemArray) choice.state = choice.tag == intensity;
 }
 - (void)updateLogin {
     if (!_login) return;

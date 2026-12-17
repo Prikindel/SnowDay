@@ -2,15 +2,17 @@
 
 Снег поверх рабочего стола, праздничная музыка и голосовой отсчёт до Нового года. SnowDay работает без интернета на Windows 10/11 x64 и macOS 13 или новее. В приложении уже есть 31 мелодия и 366 фраз на русском языке. Вместо встроенных мелодий можно [включить свои MP3](#своя-музыка).
 
-## Скачать SnowDay 1.1.0
+## Скачать SnowDay
 
-[Windows · EXE](https://github.com/Prikindel/SnowDay/releases/download/v1.1.0/SnowDay.exe) · [Windows · ZIP](https://github.com/Prikindel/SnowDay/releases/download/v1.1.0/SnowDay-1.1.0-win-x64.zip) · [macOS · Apple Silicon и Intel](https://github.com/Prikindel/SnowDay/releases/download/v1.1.0/SnowDay-macOS.zip) · [Контрольные суммы](https://github.com/Prikindel/SnowDay/releases/download/v1.1.0/SHA256SUMS.txt)
+[Windows 1.1.0 · EXE](https://github.com/Prikindel/SnowDay/releases/download/v1.1.0/SnowDay.exe) · [Windows 1.1.0 · ZIP](https://github.com/Prikindel/SnowDay/releases/download/v1.1.0/SnowDay-1.1.0-win-x64.zip) · [macOS 1.1.1 · Apple Silicon и Intel](https://github.com/Prikindel/SnowDay/releases/download/v1.1.0/SnowDay-macOS.zip) · [Контрольные суммы](https://github.com/Prikindel/SnowDay/releases/download/v1.1.0/SHA256SUMS.txt)
 
 **[Скачать сборку с персональной музыкой](https://github.com/Prikindel/SnowDay/releases/tag/personal-1.1.0)** для Windows и macOS. В SnowDay Personal входят 14 новогодних песен, 8 инструментальных записей и поздравления голосом Светы.
 
 [Все выпуски на GitHub](https://github.com/Prikindel/SnowDay/releases) · [Правила подписи](SIGNING.md) · [Конфиденциальность](PRIVACY.md) · [Лицензия MIT](LICENSE)
 
-В выпуске 1.1.0 нет подписи Authenticode для Windows. Приложение для Mac подписано локально без нотариального заверения Apple. Система может показать предупреждение при первом открытии.
+**В SnowDay 1.1.1 для Mac** густота снега меняется сразу, без перезапуска анимации. Исправление доступно в обеих сборках для Mac. Прежние ссылки на ZIP сохранены.
+
+У SnowDay 1.1.0 для Windows нет подписи Authenticode. Приложение для Mac подписано локально без нотариального заверения Apple. Система может показать предупреждение при первом открытии.
 
 ## Как запустить
 
