@@ -6,6 +6,8 @@
 
 [Windows · EXE](https://github.com/Prikindel/SnowDay/releases/download/v1.1.0/SnowDay.exe) · [Windows · ZIP](https://github.com/Prikindel/SnowDay/releases/download/v1.1.0/SnowDay-1.1.0-win-x64.zip) · [macOS · Apple Silicon и Intel](https://github.com/Prikindel/SnowDay/releases/download/v1.1.0/SnowDay-macOS.zip) · [Контрольные суммы](https://github.com/Prikindel/SnowDay/releases/download/v1.1.0/SHA256SUMS.txt)
 
+**[Скачать сборку с персональной музыкой](https://github.com/Prikindel/SnowDay/releases/tag/personal-1.1.0)** для Windows и macOS. В SnowDay Personal входят 14 новогодних песен, 8 инструментальных записей и поздравления голосом Светы.
+
 [Все выпуски на GitHub](https://github.com/Prikindel/SnowDay/releases) · [Правила подписи](SIGNING.md) · [Конфиденциальность](PRIVACY.md) · [Лицензия MIT](LICENSE)
 
 В выпуске 1.1.0 нет подписи Authenticode для Windows. Приложение для Mac подписано локально без нотариального заверения Apple. Система может показать предупреждение при первом открытии.
