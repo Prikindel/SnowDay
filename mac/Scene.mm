@@ -91,17 +91,14 @@ void disc(CGFloat x, CGFloat y, CGFloat r, NSColor *color) {
 
 // Bitmaps are shared across flakes. Core Animation moves the small layers
 // directly, without allocating or redrawing a screen-sized image each frame.
-static id makeSprite(const snow::Sprite &sprite) {
-    size_t s = sprite.radius*2+1;
+static id makeSprite(int radius, int type, int density) {
+    size_t s = (radius*2+1)*density;
     CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
     CGContextRef ctx = CGBitmapContextCreate(nullptr,s,s,8,s*4,space,
         kCGBitmapByteOrder32Little | (uint32_t)kCGImageAlphaPremultipliedFirst);
     CGColorSpaceRelease(space);
     auto *pixels = static_cast<uint32_t *>(CGBitmapContextGetData(ctx));
-    for (size_t i=0; i<s*s; ++i) {
-        uint32_t a = sprite.alpha[i];
-        pixels[i] = (a<<24) | ((a*233/255)<<16) | ((a*247/255)<<8) | a;
-    }
+    snow::drawSprite(pixels,radius,type,0,density);
     CGImageRef image = CGBitmapContextCreateImage(ctx);
     CGContextRelease(ctx);
     return CFBridgingRelease(image);
@@ -126,15 +123,17 @@ static id makeSprite(const snow::Sprite &sprite) {
     self.contentView.wantsLayer = YES;
     CALayer *root = self.contentView.layer;
     root.masksToBounds = YES;
-    snow::Field field;
+    snow::Snowfall field;
     field.reset(bounds.size.width,bounds.size.height,intensity,arc4random());
+    int density = std::max(1,int(std::round(screen.backingScaleFactor)));
     id images[5];
-    for (int t = 0; t < 5; ++t) images[t] = makeSprite(field.sprites[t][0]);
+    for (int t = 0; t < 5; ++t) images[t] = makeSprite(field.radius(t),t,density);
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     for (const auto &f : field.flakes) {
         CALayer *flake = [CALayer layer];
-        int side = 2*field.sprites[f.type][0].radius+1;
+        int side = 2*field.radius(f.type)+1;
+        flake.contentsScale = density;
         flake.bounds = CGRectMake(0,0,side,side);
         flake.contents = images[f.type];
         flake.opacity = f.light;
