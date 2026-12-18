@@ -6,7 +6,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 root = Path(__file__).resolve().parents[1]
 dist = root / 'dist'
 exe = dist / 'SnowDay.exe'
-archive = dist / 'SnowDay-1.1.0-win-x64.zip'
+archive = dist / 'SnowDay-1.2.0-win-x64.zip'
 guide = (root / 'README.md').read_text(encoding='utf-8').split('## Сборка')[0]
 guide = guide.replace('# ', '').replace('**', '').replace(chr(96), '').replace('\n', '\r\n')
 with ZipFile(archive, 'w', compression=ZIP_DEFLATED, compresslevel=9) as z:

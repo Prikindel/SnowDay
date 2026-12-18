@@ -1,10 +1,12 @@
-# SnowDay Personal
+# SnowDay Personal 1.2.0
 
-- [SnowDay Personal 1.1.0 для Windows 10/11 x64](https://github.com/Prikindel/SnowDay/releases/download/personal-1.1.0/SnowDay-Personal-Windows-x64.zip)
-- [SnowDay Personal 1.1.1 для macOS 13 и новее, Apple Silicon и Intel](https://github.com/Prikindel/SnowDay/releases/download/personal-1.1.0/SnowDay-Personal-macOS.zip)
+- [SnowDay Personal 1.2.0 для Windows 10/11 x64](https://github.com/Prikindel/SnowDay/releases/download/personal-1.1.0/SnowDay-Personal-Windows-x64.zip)
+- [SnowDay Personal 1.2.0 для macOS 13 и новее, Apple Silicon и Intel](https://github.com/Prikindel/SnowDay/releases/download/personal-1.1.0/SnowDay-Personal-macOS.zip)
 - [Контрольные суммы SHA-256](https://github.com/Prikindel/SnowDay/releases/download/personal-1.1.0/SHA256SUMS.txt)
 
-**В SnowDay Personal 1.1.1 для Mac** густота снега меняется сразу, без перезапуска анимации. Прежняя ссылка на ZIP сохранена.
+**Прилипание и таяние снежинок**
+
+Отдельные снежинки замирают на 0,5–1 секунду, тают от краёв к центру и превращаются в капли. Капля стекает по стеклу 4–5 секунд. Чтобы оставить обычный снегопад, снимите галочку «Прилипание и таяние снежинок» под пунктом «Густота снега» в меню у часов. Приложение запомнит выбор.
 
 В подборке 14 песен, 8 инструментальных записей и 366 поздравлений голосом Светы. На 31 декабря назначена «Новогодняя» Дискотеки Аварии, на 1 января — Happy New Year группы ABBA. Переключатель «Только снег» работает без звука и таймера.
 
@@ -26,4 +28,4 @@
 
 Используйте ссылки на ZIP в начале страницы. Кнопка GitHub **Code → Download ZIP** скачивает исходный код. Готовые программы и музыкальные файлы находятся в [отдельном выпуске Personal](https://github.com/Prikindel/SnowDay/releases/tag/personal-1.1.0).
 
-Стандартная версия и инструкции по сборке находятся в [release/1.1.0](https://github.com/Prikindel/SnowDay/tree/release/1.1.0). Личные дополнения Windows используют флаг компилятора SNOWDAY_PERSONAL. Сборка для Mac распознаёт отдельный набор записей по ключу SnowDayTrackLevels. В коде и истории Git файлы песен не хранятся.
+Стандартная версия и инструкции по сборке находятся в [release/1.2.0](https://github.com/Prikindel/SnowDay/tree/release/1.2.0). Личные дополнения Windows используют флаг компилятора SNOWDAY_PERSONAL. Сборка для Mac распознаёт отдельный набор записей по ключу SnowDayTrackLevels. В коде и истории Git файлы песен не хранятся.

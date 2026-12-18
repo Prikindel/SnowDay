@@ -12,7 +12,7 @@ constexpr UINT trayEvent=WM_APP+10, showMenu=WM_APP+11;
 constexpr wchar_t hostClass[]=L"SnowDay.Host.v1";
 enum Command {
     Snow=1, MusicOn, Voice, Again, Next, Folder, AutoRun, Quiet, Close, Uninstall,
-    OpenPlayer, StartShow, OnlySnow, Level=30, Duration=40, Volume=50
+    OpenPlayer, StartShow, OnlySnow, Melting, Level=30, Duration=40, Volume=50
 };
 constexpr int durations[]={15,30,60,180,0};
 constexpr int volumes[]={0,15,30,55,75,100};
@@ -233,7 +233,7 @@ struct App {
             return;
         }
         float opacity=onlySnow ? 1.f : fade(t/1.35f)*(prefs.seconds?fade((prefs.seconds-t)/2.f):1.f);
-        for (auto& screen:screens.all) screen->update(t,opacity);
+        for (auto& screen:screens.all) screen->update(t,opacity,prefs.melting);
         if (running) player.updateVolume();
     }
     void exitApp() { PostMessageW(host,WM_CLOSE,0,0); }
@@ -247,6 +247,7 @@ struct App {
             }
             return;
         case OnlySnow: toggleOnlySnow(); return;
+        case Melting: prefs.melting=!prefs.melting; break;
         case Snow:
             prefs.snowing=!prefs.snowing;
             if (running && !onlySnow) screens.refresh(prefs.snowing,prefs.intensity);
@@ -344,6 +345,7 @@ struct App {
         HMENU flakes=sub(L"Густота снега");
         const wchar_t* levels[]={L"Лёгкий снег",L"Снегопад",L"Метель"};
         for (int i=0;i<3;++i) item(flakes,Level+i,levels[i],prefs.intensity==i);
+        item(root,Melting,L"Прилипание и таяние снежинок",prefs.melting);
         HMENU length=sub(L"Длительность поздравления");
         const wchar_t* names[]={L"15 секунд",L"30 секунд",L"1 минута",L"3 минуты",L"До выхода"};
         for (int i=0;i<5;++i) item(length,Duration+i,names[i],prefs.seconds==durations[i]);

@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdint>
 #include <vector>
+#include "melt.h"
 
 namespace snow {
 inline float clamp(float x) { return std::max(0.f,std::min(1.f,x)); }
@@ -77,25 +78,79 @@ struct Snowfall {
 // bitmap per type since Core Animation rotates the layers.
 struct Field : Snowfall {
     std::vector<uint32_t> sprites[5][12];
+    // All contacts on a monitor share the same small texture sequence.
+    // Allocate it only on first use and cache individual thaw frames.
+    MeltTrack tracks[meltLimit];
+    std::vector<uint32_t> ice[meltSteps+1];
+    void contact(uint32_t* pixels,Flake& f,int slot,double elapsed) {
+        auto& track=tracks[slot];
+        if (track.keys.empty()) track.reset(width,height,scale,seed,slot);
+        MeltKey pose=track.sample(elapsed);
+        int r=meltRadius(scale), side=2*r+1;
+        f.lastX=int(pose.x);
+        f.lastY=int(pose.y);
+        if (pose.alpha<=0) return;
+        if (ice[0].empty()) {
+            ice[0].resize(side*side);
+            drawSprite(ice[0].data(),r,4,0);
+        }
+        auto& pic=ice[pose.frame];
+        if (pic.empty()) {
+            pic=ice[0];
+            thawSprite(pic.data(),r,1,pose.frame);
+        }
+        float c=std::cos(pose.angle)/pose.size, s=std::sin(pose.angle)/pose.size;
+        int pad=int(r*pose.size)+2;
+        for (int j=std::max(0,f.lastY-pad);j<=std::min(height-1,f.lastY+pad);++j) {
+            for (int i=std::max(0,f.lastX-pad);i<=std::min(width-1,f.lastX+pad);++i) {
+                float dx=i-pose.x, dy=j-pose.y;
+                float u=r+c*dx+s*dy, v=r-s*dx+c*dy;
+                if (u<0 || v<0 || u>=side-1 || v>=side-1) continue;
+                const uint32_t* p=pic.data()+int(v)*side+int(u);
+                if (!(p[0]|p[1]|p[side]|p[side+1])) continue;
+                float a=u-int(u), b=v-int(v);
+                auto channel=[&](int bit) {
+                    auto line=[&](const uint32_t* row) {
+                        return ((row[0]>>bit)&255)*(1-a)+((row[1]>>bit)&255)*a;
+                    };
+                    return uint32_t((line(p)*(1-b)+line(p+side)*b)*pose.alpha+.5f);
+                };
+                uint32_t alpha=channel(24);
+                uint32_t& dst=pixels[j*width+i];
+                if (alpha>(dst>>24)) dst=(alpha<<24)|(channel(16)<<16)|(channel(8)<<8)|channel(0);
+            }
+        }
+    }
+
     void reset(int w,int h,int intensity,uint32_t initial) {
         Snowfall::reset(w,h,intensity,initial);
+        for (auto& track:tracks) track.keys.clear();
+        for (auto& pic:ice) pic.clear();
         for (int i=0; i<5; ++i) for (int a=0; a<(i<3?1:12); ++a) {
             int r = radius(i);
             sprites[i][a].resize((r*2+1)*(r*2+1));
             drawSprite(sprites[i][a].data(),r,i,a*1.04719755f/12);
         }
     }
-    void render(uint32_t* pixels,float time) {
+    void render(uint32_t* pixels,float time,bool melting=true) {
         // Only erase previously painted rectangles, including at the edges.
-        for (const auto& f : flakes) {
-            int r=radius(f.type);
+        for (int i=0;i<int(flakes.size());++i) {
+            const auto& f=flakes[i];
+            // Clear the larger footprint even on the first frame after disabling.
+            int r=meltSlot(i)>=0 ? meltRadius(scale)+2 : radius(f.type);
             int x0=std::max(0,f.lastX-r), x1=std::min(width,f.lastX+r+1);
             if (x1<=x0) continue;
             for (int y=std::max(0,f.lastY-r); y<std::min(height,f.lastY+r+1); ++y)
                 std::fill(pixels+y*width+x0,pixels+y*width+x1,0u);
         }
         float gust=scale*22*std::sin(time*.41f);
-        for (auto& f : flakes) {
+        for (int index=0;index<int(flakes.size());++index) {
+            auto& f=flakes[index];
+            int slot=meltSlot(index);
+            if (melting && slot>=0) {
+                contact(pixels,f,slot,time);
+                continue;
+            }
             float wave=f.phase+time*(.8f+f.spin*.34f);
             int x=int(f.x+f.sway*std::sin(wave)+gust);
             int y=int(std::fmod(f.y+32+time*f.speed,height+64.f)-32);

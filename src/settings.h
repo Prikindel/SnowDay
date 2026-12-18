@@ -1,13 +1,11 @@
 #pragma once
-#include <windows.h>
-#include <shlobj.h>
-#include <string>
+#include "startup.h"
 #include <algorithm>
 
 namespace snow {
-struct Settings {
-    std::wstring exe, dir, ini, link;
-    bool snowing=true, music=true, voice=true, first=true;
+struct Settings : StartupShortcut {
+    std::wstring ini;
+    bool snowing=true, melting=true, music=true, voice=true, first=true;
     int seconds=60, intensity=1, volume=55, last=0, skipped=0;
 
     int read(const wchar_t* name,int fallback) const {
@@ -27,6 +25,7 @@ struct Settings {
             link=std::wstring(path)+L"\\SnowDay.lnk";
         first=!read(L"Configured",0);
         snowing=read(L"Snow",1)!=0;
+        melting=read(L"Melting",1)!=0;
         music=read(L"Music",1)!=0;
         voice=read(L"Voice",1)!=0;
         intensity=std::clamp(read(L"Intensity",1),0,2);
@@ -38,50 +37,10 @@ struct Settings {
         return true;
     }
     bool save() const {
-        return write(L"Snow",snowing) && write(L"Music",music) && write(L"Voice",voice) &&
+        return write(L"Snow",snowing) && write(L"Melting",melting) &&
+            write(L"Music",music) && write(L"Voice",voice) &&
             write(L"Intensity",intensity) && write(L"Seconds",seconds) && write(L"Volume",volume) &&
             write(L"LastGreeting",last) && write(L"Skip",skipped) && write(L"Configured",1);
-    }
-    enum class Auto { disabled, enabled, conflict };
-    Auto startup() const {
-        if (link.empty()) return Auto::conflict;
-        if (GetFileAttributesW(link.c_str())==INVALID_FILE_ATTRIBUTES)
-            return GetLastError()==ERROR_FILE_NOT_FOUND ? Auto::disabled : Auto::conflict;
-        IShellLinkW* shell=nullptr;
-        IPersistFile* file=nullptr;
-        bool ours=false;
-        if (SUCCEEDED(CoCreateInstance(CLSID_ShellLink,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&shell)))) {
-            if (SUCCEEDED(shell->QueryInterface(IID_PPV_ARGS(&file)))) {
-                wchar_t target[32768]{}, args[128]{};
-                ours=SUCCEEDED(file->Load(link.c_str(),STGM_READ)) &&
-                     SUCCEEDED(shell->GetPath(target,32768,nullptr,SLGP_RAWPATH)) &&
-                     _wcsicmp(target,exe.c_str())==0 &&
-                     SUCCEEDED(shell->GetArguments(args,128)) && wcscmp(args,L"--startup")==0;
-                file->Release();
-            }
-            shell->Release();
-        }
-        return ours ? Auto::enabled : Auto::conflict;
-    }
-    bool setStartup(bool want) const {
-        Auto before=startup();
-        if (before==Auto::conflict) return false;
-        if ((before==Auto::enabled)==want) return true;
-        if (!want) return DeleteFileW(link.c_str())!=FALSE;
-        IShellLinkW* shell=nullptr;
-        IPersistFile* file=nullptr;
-        bool ok=false;
-        if (SUCCEEDED(CoCreateInstance(CLSID_ShellLink,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&shell)))) {
-            if (SUCCEEDED(shell->QueryInterface(IID_PPV_ARGS(&file)))) {
-                ok=SUCCEEDED(shell->SetPath(exe.c_str())) && SUCCEEDED(shell->SetArguments(L"--startup")) &&
-                   SUCCEEDED(shell->SetWorkingDirectory(dir.c_str())) &&
-                   SUCCEEDED(shell->SetDescription(L"SnowDay · Новогоднее поздравление")) &&
-                   SUCCEEDED(file->Save(link.c_str(),TRUE));
-                file->Release();
-            }
-            shell->Release();
-        }
-        return ok;
     }
 };
 }

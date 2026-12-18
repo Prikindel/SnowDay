@@ -80,7 +80,7 @@ BOOL loginLaunch() {
     BOOL atLogin = loginLaunch();
     _mode = Idle;
     _prefs = NSUserDefaults.standardUserDefaults;
-    [_prefs registerDefaults:@{@"volume":@.55, @"music":@YES, @"voice":@YES, @"density":@1}];
+    [_prefs registerDefaults:@{@"volume":@.55, @"music":@YES, @"voice":@YES, @"density":@1, @"melting":@YES}];
     NSURL *url = [NSBundle.mainBundle URLForResource:@"voice" withExtension:@"bin"];
     if (url) _bank = [NSData dataWithContentsOfURL:url options:NSDataReadingMappedIfSafe error:nil];
     if (!_bank) {
@@ -583,29 +583,11 @@ BOOL loginLaunch() {
     double left = _onlySnow ? 0 : _finish - NSProcessInfo.processInfo.systemUptime;
     if (!_onlySnow && left <= 0) { [self clearSnow]; return; }
     int density = std::clamp(int([_prefs integerForKey:@"density"]),0,2);
-    NSMutableArray<SnowWindow *> *next = [NSMutableArray array];
-    for (NSScreen *screen in NSScreen.screens) {
-        SnowWindow *snow = nil;
-        for (SnowWindow *window in _overlays) {
-            if ([window matchesScreen:screen continuous:_onlySnow]) {
-                [window setIntensity:density];
-                snow = window;
-                break;
-            }
-        }
-        if (!snow) {
-            snow = [[SnowWindow alloc] initOnScreen:screen intensity:density duration:left];
-#ifndef SNOWDAY_TESTING
-            [snow orderFrontRegardless];
-#endif
-        }
-        [next addObject:snow];
-    }
-    // Show replacements before retiring panels for changed or removed displays.
-    for (SnowWindow *old in _overlays) if (![next containsObject:old]) [old orderOut:nil];
-    _overlays = next;
-#ifndef SNOWDAY_TESTING
-    if (!next.count) _snowSpace = nil;
+#ifdef SNOWDAY_TESTING
+    _overlays = syncSnowWindows(_overlays,density,left,[_prefs boolForKey:@"melting"],NO);
+#else
+    _overlays = syncSnowWindows(_overlays,density,left,[_prefs boolForKey:@"melting"],YES);
+    if (!_overlays.count) _snowSpace = nil;
     else if (!_snowSpace) _snowSpace = [SnowOverlaySpace new];
     [self maintainSnowSpace:nil];
 #endif
@@ -699,6 +681,12 @@ BOOL loginLaunch() {
     [_prefs removePersistentDomainForName:NSBundle.mainBundle.bundleIdentifier];
     [NSApp terminate:nil];
 }
+- (void)toggleMelting:(NSMenuItem *)item {
+    BOOL enabled = ![_prefs boolForKey:@"melting"];
+    [_prefs setBool:enabled forKey:@"melting"];
+    for (SnowWindow *window in _overlays) [window setMelting:enabled];
+    item.state = enabled ? NSControlStateValueOn : NSControlStateValueOff;
+}
 - (void)menuNeedsUpdate:(NSMenu *)menu {
     [menu removeAllItems];
     menuAction(menu,_onlySnow ? @"Выключить снежинки" : @"Включить снежинки без звука",self,@selector(toggleSnow:));
@@ -723,6 +711,10 @@ BOOL loginLaunch() {
         choice.tag = i++;
         choice.state = choice.tag == [_prefs integerForKey:@"density"];
     }
+    NSMenuItem *melt = [menu addItemWithTitle:@"Прилипание и таяние снежинок"
+                                      action:@selector(toggleMelting:) keyEquivalent:@""];
+    melt.target = self;
+    melt.state = [_prefs boolForKey:@"melting"] ? NSControlStateValueOn : NSControlStateValueOff;
     [menu addItem:NSMenuItem.separatorItem];
     SMAppServiceStatus login = SMAppService.mainAppService.status;
     NSMenuItem *item = menuAction(menu,login==SMAppServiceStatusRequiresApproval ?

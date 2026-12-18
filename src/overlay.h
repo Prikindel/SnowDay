@@ -43,12 +43,12 @@ public:
         if (!original || original==HGDI_ERROR) { original=nullptr; return false; }
         std::fill(pixels,pixels+size.cx*size.cy,0u);
         field.reset(size.cx,size.cy,intensity,GetTickCount()+uint32_t(corner.x)+uint32_t(corner.y)*7531u);
-        if (!update(0,0)) return false;
+        if (!update(0,0,false)) return false;
         ShowWindow(window,SW_SHOWNOACTIVATE);
         return true;
     }
-    bool update(float elapsed,float alpha) {
-        field.render(pixels,elapsed);
+    bool update(float elapsed,float alpha,bool melting) {
+        field.render(pixels,elapsed,melting);
         POINT origin{};
         BLENDFUNCTION blend{AC_SRC_OVER,0,BYTE(clamp(alpha)*255),AC_SRC_ALPHA};
         return UpdateLayeredWindow(window,nullptr,&corner,&size,dc,&origin,0,&blend,ULW_ALPHA)!=FALSE;

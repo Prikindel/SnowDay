@@ -6,8 +6,8 @@
     <key>CFBundleDisplayName</key><string>SnowDay</string>
     <key>CFBundleIdentifier</key><string>io.github.prikindel.SnowDay</string>
     <key>CFBundleExecutable</key><string>SnowDay</string>
-    <key>CFBundleVersion</key><string>12</string>
-    <key>CFBundleShortVersionString</key><string>1.1.1</string>
+    <key>CFBundleVersion</key><string>14</string>
+    <key>CFBundleShortVersionString</key><string>1.2.0</string>
     <key>CFBundleDevelopmentRegion</key><string>ru</string>
     <key>CFBundleIconFile</key><string>SnowDay.icns</string>
     <key>CFBundlePackageType</key><string>APPL</string>
