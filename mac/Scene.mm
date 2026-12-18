@@ -3,6 +3,7 @@
 #include "../src/snow.h"
 #include <dlfcn.h>
 
+#ifndef SNOWDAY_SNOW_ONLY
 namespace {
 NSColor *rgb(int c, CGFloat alpha = 1) {
     return [NSColor colorWithSRGBRed:((c >> 16) & 255) / 255.0 green:((c >> 8) & 255) / 255.0
@@ -89,6 +90,8 @@ void disc(CGFloat x, CGFloat y, CGFloat r, NSColor *color) {
     }
 }
 @end
+
+#endif
 
 // Bitmaps are shared across flakes. Core Animation moves the small layers
 // directly, without allocating or redrawing a screen-sized image each frame.
@@ -290,3 +293,27 @@ const SpaceAPI &spaceAPI() {
     }
 }
 @end
+
+NSArray<SnowWindow *> *syncSnowWindows(NSArray<SnowWindow *> *current, int density,
+                                       double seconds, BOOL show) {
+    NSMutableArray<SnowWindow *> *next = [NSMutableArray array];
+    for (NSScreen *screen in NSScreen.screens) {
+        SnowWindow *snow = nil;
+        for (SnowWindow *window in current) {
+            if ([window matchesScreen:screen continuous:seconds <= 0]) {
+                [window setIntensity:density];
+                snow = window;
+                break;
+            }
+        }
+        if (!snow) {
+            snow = [[SnowWindow alloc] initOnScreen:screen intensity:density duration:seconds];
+            if (!snow) continue;
+            if (show) [snow orderFrontRegardless];
+        }
+        [next addObject:snow];
+    }
+    // Show replacements before retiring panels for changed or removed displays.
+    for (SnowWindow *old in current) if (![next containsObject:old]) [old orderOut:nil];
+    return next;
+}

@@ -8,6 +8,12 @@
 
 **[Скачать сборку с персональной музыкой](https://github.com/Prikindel/SnowDay/releases/tag/personal-1.1.0)** для Windows и macOS. В SnowDay Personal входят 14 новогодних песен, 8 инструментальных записей и поздравления голосом Светы.
 
+**[SnowDay Snow 1.0.0](https://github.com/Prikindel/SnowDay/releases/tag/snow-1.0.0) · только снежинки**
+
+Снег на всех мониторах без музыки, голоса и плеера. При первом открытии включается автозапуск. Команда «Выключить насовсем» в меню у часов останавливает снег и отключает автозапуск.
+
+[Скачать для macOS · Apple Silicon и Intel · ZIP](https://github.com/Prikindel/SnowDay/releases/download/snow-1.0.0/SnowDaySnow-macOS.zip) · [Windows x64 · EXE](https://github.com/Prikindel/SnowDay/releases/download/snow-1.0.0/SnowDaySnow.exe) · [Windows x64 · ZIP](https://github.com/Prikindel/SnowDay/releases/download/snow-1.0.0/SnowDaySnow-Windows-x64.zip) · [Контрольные суммы](https://github.com/Prikindel/SnowDay/releases/download/snow-1.0.0/SHA256SUMS.txt) · [Инструкция](snow-only/README.md)
+
 [Все выпуски на GitHub](https://github.com/Prikindel/SnowDay/releases) · [Правила подписи](SIGNING.md) · [Конфиденциальность](PRIVACY.md) · [Лицензия MIT](LICENSE)
 
 **В SnowDay 1.1.1 для Mac** густота снега меняется сразу, без перезапуска анимации. Исправление доступно в обеих сборках для Mac. Прежние ссылки на ZIP сохранены.

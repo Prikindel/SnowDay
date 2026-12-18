@@ -14,3 +14,6 @@
 - (BOOL)containsPanel:(SnowWindow *)panel;
 - (void)pinPanel:(SnowWindow *)panel;
 @end
+
+NSArray<SnowWindow *> *syncSnowWindows(NSArray<SnowWindow *> *current, int density,
+                                       double seconds, BOOL show);

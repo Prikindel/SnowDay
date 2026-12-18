@@ -583,29 +583,11 @@ BOOL loginLaunch() {
     double left = _onlySnow ? 0 : _finish - NSProcessInfo.processInfo.systemUptime;
     if (!_onlySnow && left <= 0) { [self clearSnow]; return; }
     int density = std::clamp(int([_prefs integerForKey:@"density"]),0,2);
-    NSMutableArray<SnowWindow *> *next = [NSMutableArray array];
-    for (NSScreen *screen in NSScreen.screens) {
-        SnowWindow *snow = nil;
-        for (SnowWindow *window in _overlays) {
-            if ([window matchesScreen:screen continuous:_onlySnow]) {
-                [window setIntensity:density];
-                snow = window;
-                break;
-            }
-        }
-        if (!snow) {
-            snow = [[SnowWindow alloc] initOnScreen:screen intensity:density duration:left];
-#ifndef SNOWDAY_TESTING
-            [snow orderFrontRegardless];
-#endif
-        }
-        [next addObject:snow];
-    }
-    // Show replacements before retiring panels for changed or removed displays.
-    for (SnowWindow *old in _overlays) if (![next containsObject:old]) [old orderOut:nil];
-    _overlays = next;
-#ifndef SNOWDAY_TESTING
-    if (!next.count) _snowSpace = nil;
+#ifdef SNOWDAY_TESTING
+    _overlays = syncSnowWindows(_overlays,density,left,NO);
+#else
+    _overlays = syncSnowWindows(_overlays,density,left,YES);
+    if (!_overlays.count) _snowSpace = nil;
     else if (!_snowSpace) _snowSpace = [SnowOverlaySpace new];
     [self maintainSnowSpace:nil];
 #endif
