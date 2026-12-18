@@ -5,7 +5,7 @@
 namespace snow {
 struct Settings : StartupShortcut {
     std::wstring ini;
-    bool snowing=true, music=true, voice=true, first=true;
+    bool snowing=true, melting=true, music=true, voice=true, first=true;
     int seconds=60, intensity=1, volume=55, last=0, skipped=0;
 
     int read(const wchar_t* name,int fallback) const {
@@ -25,6 +25,7 @@ struct Settings : StartupShortcut {
             link=std::wstring(path)+L"\\SnowDay.lnk";
         first=!read(L"Configured",0);
         snowing=read(L"Snow",1)!=0;
+        melting=read(L"Melting",1)!=0;
         music=read(L"Music",1)!=0;
         voice=read(L"Voice",1)!=0;
         intensity=std::clamp(read(L"Intensity",1),0,2);
@@ -36,7 +37,8 @@ struct Settings : StartupShortcut {
         return true;
     }
     bool save() const {
-        return write(L"Snow",snowing) && write(L"Music",music) && write(L"Voice",voice) &&
+        return write(L"Snow",snowing) && write(L"Melting",melting) &&
+            write(L"Music",music) && write(L"Voice",voice) &&
             write(L"Intensity",intensity) && write(L"Seconds",seconds) && write(L"Volume",volume) &&
             write(L"LastGreeting",last) && write(L"Skip",skipped) && write(L"Configured",1);
     }

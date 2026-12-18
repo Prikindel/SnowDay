@@ -1,6 +1,6 @@
 # Code signing policy
 
-**The Windows executable for SnowDay 1.1.0 is unsigned.** The project does not currently have a signing certificate from the SignPath Foundation. Check the [release notes](https://github.com/Prikindel/SnowDay/releases) for the status of each download.
+**The Windows executables for SnowDay 1.2.0, SnowDay Personal 1.2.0 and SnowDay Snow 1.1.0 are unsigned.** The project does not currently have a signing certificate from the SignPath Foundation. Check the [release notes](https://github.com/Prikindel/SnowDay/releases) for the status of each download.
 
 ## Who reviews releases
 

@@ -74,6 +74,82 @@ static void checkSnowContrast() {
     std::puts("Snow contrast on white and black, all sizes and rotations at 1x and 2x OK");
 }
 
+static void checkMelting() {
+    int count=0;
+    for (int i=0;i<1000;++i) {
+        if (meltSlot(i)>=0) assert(meltSlot(i)==count++);
+        assert(count<=5);
+    }
+    assert(count==5);
+    for (int slot=0;slot<count;slot++) {
+        MeltTrack track;
+        track.reset(1920,1080,1,123,slot);
+        int holds=0;
+        for (size_t i=1;i<track.keys.size();++i) {
+            const auto& a=track.keys[i-1];
+            const auto& b=track.keys[i];
+            assert(b.time>a.time && b.alpha>=0 && b.alpha<=1 && b.size>0 && b.size<=1);
+            // Identify contact by the first receding arm, independently of timing.
+            if (i+1<track.keys.size() && b.frame==0 && track.keys[i+1].frame==1) {
+                ++holds;
+                assert(b.time-a.time>=.499f && b.time-a.time<=1.001f);
+                assert(a.x==b.x && a.y==b.y && a.angle==b.angle && a.size==b.size);
+                assert(!a.frame && a.alpha>.8f && a.y>0 && a.y<1080);
+                auto bead=std::find_if(track.keys.begin()+i,track.keys.end(),
+                                       [](const MeltKey& k){ return k.frame==meltSteps; });
+                assert(bead!=track.keys.end() && bead->y==b.y);
+                auto end=std::find_if(bead,track.keys.end(),[](const MeltKey& k){ return k.alpha==0; });
+                assert(end!=track.keys.end() && end->frame==meltSteps);
+                assert(end->time-bead->time>=3.999f && end->time-bead->time<=5.001f);
+                assert(end->y-bead->y>=25.99f && end->y-bead->y<=45.01f);
+                for (auto k=bead;k!=end;++k)
+                    assert(k->y<(k+1)->y && k->alpha>=(k+1)->alpha);
+                auto middle=track.sample((a.time+b.time)*.5-track.offset);
+                assert(middle.x==a.x && middle.y==a.y && middle.frame==0);
+                auto sliding=track.sample((bead->time+end->time)*.5-track.offset);
+                assert(sliding.y>bead->y && sliding.y<end->y && sliding.alpha==bead->alpha);
+            }
+        }
+        assert(holds>1 && track.keys.back().alpha==0);
+    }
+    for (int density:{1,2}) {
+        int r=meltRadius(1), side=(2*r+1)*density;
+        std::vector<uint32_t> sprite(side*side);
+        drawSprite(sprite.data(),r,4,0,density);
+        int extent=side;
+        for (int step=0;step<=meltSteps;++step) {
+            auto frame=sprite;
+            thawSprite(frame.data(),r,density,step);
+            int edge=0;
+            for (int i=0;i<int(frame.size());++i) {
+                uint32_t p=frame[i];
+                if (!p) continue;
+                assert((p&255)<=(p>>24) && ((p>>8)&255)<=(p>>24) && ((p>>16)&255)<=(p>>24));
+                edge=std::max(edge,std::abs(i%side-side/2));
+            }
+            if (!step) assert(edge>r*density*.7);
+            if (step==meltSteps) assert(edge>0 && edge<=r*density*.35);
+            assert(edge<=extent+1);
+            extent=edge;
+        }
+    }
+    for (int density:{0,1,2}) {
+        Field field, plain;
+        constexpr int w=800,h=500;
+        field.reset(w,h,density,77);
+        plain.reset(w,h,density,77);
+        std::vector<uint32_t> pixels(w*h), reference(w*h);
+        for (float time:{0.f,2.7f,4.f,5.1f,6.8f,15.f,200.f,86400.f}) {
+            field.render(pixels.data(),time,true);
+            plain.render(reference.data(),time,false);
+            if (time==2.7f) assert(pixels!=reference);
+            field.render(pixels.data(),time,false);
+            assert(pixels==reference); // No pixels left behind when the switch is cleared.
+        }
+    }
+    std::puts("Melt: hold, ice to droplet, opacity, density cap and clean toggle OK");
+}
+
 int main(int argc,char** argv) {
     Date jan{2027,1,1}, dec{2026,12,16};
     assert(jan.daysLeft()==0 && jan.newYear() && jan.shouldGreet(0,0));
@@ -125,6 +201,7 @@ int main(int argc,char** argv) {
     std::puts("31 distinct scores, calendar, leap years, auto-start limits OK");
     checkArrivals();
     checkSnowContrast();
+    checkMelting();
     for (int intensity=0;intensity<3;++intensity) {
         Field field;
         for (auto size: {std::pair<int,int>{160,90},{1920,1080},{3840,2160}}) {

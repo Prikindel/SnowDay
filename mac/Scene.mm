@@ -95,7 +95,7 @@ void disc(CGFloat x, CGFloat y, CGFloat r, NSColor *color) {
 
 // Bitmaps are shared across flakes. Core Animation moves the small layers
 // directly, without allocating or redrawing a screen-sized image each frame.
-static id makeSprite(int radius, int type, int density) {
+static id makeSprite(int radius, int type, int density, int frame = 0) {
     size_t s = (radius*2+1)*density;
     CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
     CGContextRef ctx = CGBitmapContextCreate(nullptr,s,s,8,s*4,space,
@@ -103,9 +103,50 @@ static id makeSprite(int radius, int type, int density) {
     CGColorSpaceRelease(space);
     auto *pixels = static_cast<uint32_t *>(CGBitmapContextGetData(ctx));
     snow::drawSprite(pixels,radius,type,0,density);
+    snow::thawSprite(pixels,radius,density,frame);
     CGImageRef image = CGBitmapContextCreateImage(ctx);
     CGContextRelease(ctx);
     return CFBridgingRelease(image);
+}
+
+// The same precomputed motion used on Windows runs in Core Animation here.
+// Keep the full-size window and ordinary flake layers untouched. The only
+// discrete animation swaps small, shared images as the crystal melts.
+static void animateContact(CALayer *layer, const snow::MeltTrack& track, NSArray *frames, int height) {
+    NSMutableArray *times = [NSMutableArray array], *points = [NSMutableArray array];
+    NSMutableArray *transforms = [NSMutableArray array], *opacity = [NSMutableArray array];
+    NSMutableArray *images = [NSMutableArray array], *switches = [NSMutableArray array];
+    double duration = track.keys.back().time;
+    int previous = -1;
+    for (const auto& k : track.keys) {
+        NSNumber *time = @(k.time / duration);
+        [times addObject:time];
+        [points addObject:[NSValue valueWithPoint:NSMakePoint(k.x,height-k.y)]];
+        CATransform3D transform = CATransform3DMakeRotation(-k.angle,0,0,1);
+        [transforms addObject:[NSValue valueWithCATransform3D:CATransform3DScale(transform,k.size,k.size,1)]];
+        [opacity addObject:@(k.alpha)];
+        if (previous != k.frame) {
+            [switches addObject:time];
+            [images addObject:frames[k.frame]];
+            previous = k.frame;
+        }
+    }
+    // Discrete key times include one extra endpoint for the last image.
+    [switches addObject:@1];
+    auto animate = [&](NSString *path, NSString *key, NSArray *values, BOOL discrete) {
+        CAKeyframeAnimation *animation = [CAKeyframeAnimation animationWithKeyPath:path];
+        animation.duration = duration;
+        animation.timeOffset = track.offset;
+        animation.repeatCount = HUGE_VALF;
+        animation.keyTimes = discrete ? switches : times;
+        animation.values = values;
+        if (discrete) animation.calculationMode = kCAAnimationDiscrete;
+        [layer addAnimation:animation forKey:key];
+    };
+    animate(@"position",@"fall",points,NO);
+    animate(@"transform",@"approach",transforms,NO);
+    animate(@"opacity",@"evaporate",opacity,NO);
+    animate(@"contents",@"melt",images,YES);
 }
 
 @implementation SnowWindow {
@@ -115,7 +156,8 @@ static id makeSprite(int radius, int type, int density) {
     int _intensity;
     uint32_t _seed;
     id _sprites[5];
-    BOOL _continuous;
+    NSArray *_thawFrames;
+    BOOL _continuous, _melting;
 }
 - (BOOL)canBecomeKeyWindow { return NO; }
 - (BOOL)canBecomeMainWindow { return NO; }
@@ -126,7 +168,7 @@ static id makeSprite(int radius, int type, int density) {
            NSEqualRects(self.frame,screen.frame) && NSEqualSizes(_sceneSize,screen.frame.size) &&
            _sceneScale == screen.backingScaleFactor && _continuous == continuous;
 }
-- (instancetype)initOnScreen:(NSScreen *)screen intensity:(int)intensity duration:(double)seconds {
+- (instancetype)initOnScreen:(NSScreen *)screen intensity:(int)intensity duration:(double)seconds melting:(BOOL)melting {
     NSRect bounds = screen.frame;
     self = [super initWithContentRect:bounds
                             styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
@@ -136,6 +178,7 @@ static id makeSprite(int radius, int type, int density) {
     _sceneSize = bounds.size;
     _sceneScale = screen.backingScaleFactor;
     _intensity = -1;
+    _melting = melting;
     _seed = arc4random();
     _continuous = seconds <= 0;
     self.hidesOnDeactivate = NO;
@@ -175,10 +218,19 @@ static id makeSprite(int radius, int type, int density) {
     intensity = std::clamp(intensity,0,2);
     if (_intensity == intensity) return;
     _intensity = intensity;
+    [self updateFlakes:NO];
+}
+- (void)setMelting:(BOOL)enabled {
+    if (_melting == enabled) return;
+    _melting = enabled;
+    [self updateFlakes:YES];
+    if (!enabled) _thawFrames = nil;
+}
+- (void)updateFlakes:(BOOL)toggle {
     // The generator uses intensity only to choose the count. Reusing the seed
     // keeps the same prefix of flakes, including their trajectories and sizes.
     snow::Snowfall field;
-    field.reset(_sceneSize.width,_sceneSize.height,intensity,_seed);
+    field.reset(_sceneSize.width,_sceneSize.height,_intensity,_seed);
     int density = std::max(1,int(std::round(_sceneScale)));
     CALayer *root = self.contentView.layer;
     NSArray<CALayer *> *existing = root.sublayers;
@@ -186,16 +238,35 @@ static id makeSprite(int radius, int type, int density) {
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     for (NSUInteger i=existing.count; i>count; --i) [existing[i-1] removeFromSuperlayer];
-    for (NSUInteger i=existing.count; i<count; ++i) {
+    for (NSUInteger i=toggle ? 0 : existing.count; i<count; ++i) {
+        int slot = snow::meltSlot(int(i));
+        if (toggle && slot<0) continue;
+        CALayer *flake = i<existing.count ? existing[i] : [CALayer layer];
+        if (i<existing.count) [flake removeAllAnimations];
+        else [root addSublayer:flake];
+        flake.contentsScale = density;
+        if (_melting && slot>=0) {
+            int r = snow::meltRadius(field.scale);
+            if (!_thawFrames) {
+                NSMutableArray *frames = [NSMutableArray array];
+                for (int step=0; step<=snow::meltSteps; ++step)
+                    [frames addObject:makeSprite(r,4,density,step)];
+                _thawFrames = frames;
+            }
+            flake.bounds = CGRectMake(0,0,2*r+1,2*r+1);
+            flake.contents = _thawFrames.firstObject;
+            flake.opacity = 0;
+            snow::MeltTrack track;
+            track.reset(field.width,field.height,field.scale,_seed,slot);
+            animateContact(flake,track,_thawFrames,field.height);
+            continue;
+        }
         const auto &f = field.flakes[i];
         if (!_sprites[f.type]) _sprites[f.type] = makeSprite(field.radius(f.type),f.type,density);
-        CALayer *flake = [CALayer layer];
         int side = 2*field.radius(f.type)+1;
-        flake.contentsScale = density;
         flake.bounds = CGRectMake(0,0,side,side);
         flake.contents = _sprites[f.type];
         flake.opacity = f.light;
-        [root addSublayer:flake];
         CAKeyframeAnimation *fall = [CAKeyframeAnimation animationWithKeyPath:@"position"];
         double height = field.height + 64.;
         fall.duration = height/f.speed;
@@ -295,19 +366,20 @@ const SpaceAPI &spaceAPI() {
 @end
 
 NSArray<SnowWindow *> *syncSnowWindows(NSArray<SnowWindow *> *current, int density,
-                                       double seconds, BOOL show) {
+                                       double seconds, BOOL melting, BOOL show) {
     NSMutableArray<SnowWindow *> *next = [NSMutableArray array];
     for (NSScreen *screen in NSScreen.screens) {
         SnowWindow *snow = nil;
         for (SnowWindow *window in current) {
             if ([window matchesScreen:screen continuous:seconds <= 0]) {
+                [window setMelting:melting];
                 [window setIntensity:density];
                 snow = window;
                 break;
             }
         }
         if (!snow) {
-            snow = [[SnowWindow alloc] initOnScreen:screen intensity:density duration:seconds];
+            snow = [[SnowWindow alloc] initOnScreen:screen intensity:density duration:seconds melting:melting];
             if (!snow) continue;
             if (show) [snow orderFrontRegardless];
         }

@@ -4,21 +4,21 @@
 
 ## Скачать SnowDay
 
-[Windows 1.1.0 · EXE](https://github.com/Prikindel/SnowDay/releases/download/v1.1.0/SnowDay.exe) · [Windows 1.1.0 · ZIP](https://github.com/Prikindel/SnowDay/releases/download/v1.1.0/SnowDay-1.1.0-win-x64.zip) · [macOS 1.1.1 · Apple Silicon и Intel](https://github.com/Prikindel/SnowDay/releases/download/v1.1.0/SnowDay-macOS.zip) · [Контрольные суммы](https://github.com/Prikindel/SnowDay/releases/download/v1.1.0/SHA256SUMS.txt)
+| Приложение | macOS 13+ · Apple Silicon и Intel | Windows 10/11 · x64 | Проверка |
+| --- | --- | --- | --- |
+| **[SnowDay 1.2.0](https://github.com/Prikindel/SnowDay/releases/tag/v1.1.0)** | [ZIP](https://github.com/Prikindel/SnowDay/releases/download/v1.1.0/SnowDay-macOS.zip) | [EXE](https://github.com/Prikindel/SnowDay/releases/download/v1.1.0/SnowDay.exe) · [ZIP](https://github.com/Prikindel/SnowDay/releases/download/v1.1.0/SnowDay-1.1.0-win-x64.zip) | [SHA-256](https://github.com/Prikindel/SnowDay/releases/download/v1.1.0/SHA256SUMS.txt) |
+| **[SnowDay Personal 1.2.0](https://github.com/Prikindel/SnowDay/releases/tag/personal-1.1.0)** | [ZIP](https://github.com/Prikindel/SnowDay/releases/download/personal-1.1.0/SnowDay-Personal-macOS.zip) | [ZIP](https://github.com/Prikindel/SnowDay/releases/download/personal-1.1.0/SnowDay-Personal-Windows-x64.zip) | [SHA-256](https://github.com/Prikindel/SnowDay/releases/download/personal-1.1.0/SHA256SUMS.txt) |
+| **[SnowDay Snow 1.1.0](https://github.com/Prikindel/SnowDay/releases/tag/snow-1.0.0)** | [ZIP](https://github.com/Prikindel/SnowDay/releases/download/snow-1.0.0/SnowDaySnow-macOS.zip) | [EXE](https://github.com/Prikindel/SnowDay/releases/download/snow-1.0.0/SnowDaySnow.exe) · [ZIP](https://github.com/Prikindel/SnowDay/releases/download/snow-1.0.0/SnowDaySnow-Windows-x64.zip) | [SHA-256](https://github.com/Prikindel/SnowDay/releases/download/snow-1.0.0/SHA256SUMS.txt) |
 
-**[Скачать сборку с персональной музыкой](https://github.com/Prikindel/SnowDay/releases/tag/personal-1.1.0)** для Windows и macOS. В SnowDay Personal входят 14 новогодних песен, 8 инструментальных записей и поздравления голосом Светы.
+- **SnowDay** — снег, 31 встроенная мелодия, свои MP3 и голосовой отсчёт.
+- **[Сборка с персональной музыкой](https://github.com/Prikindel/SnowDay/releases/tag/personal-1.1.0)** — 14 новогодних песен, 8 инструментальных записей и поздравления голосом Светы.
+- **[SnowDay Snow](snow-only/README.md)** — только снежинки, без музыки, голоса и плеера. При первом открытии включается автозапуск. Команда «Выключить насовсем» останавливает снег и отключает автозапуск.
 
-**[SnowDay Snow 1.0.0](https://github.com/Prikindel/SnowDay/releases/tag/snow-1.0.0) · только снежинки**
+**Новое во всех трёх версиях** — [прилипание и таяние снежинок](#прилипание-и-таяние-снежинок). Ссылки на скачивание остались прежними. Имя архива `SnowDay-1.1.0-win-x64.zip` сохранено для совместимости со старыми ссылками. Внутри находится SnowDay 1.2.0.
 
-Снег на всех мониторах без музыки, голоса и плеера. При первом открытии включается автозапуск. Команда «Выключить насовсем» в меню у часов останавливает снег и отключает автозапуск.
-
-[Скачать для macOS · Apple Silicon и Intel · ZIP](https://github.com/Prikindel/SnowDay/releases/download/snow-1.0.0/SnowDaySnow-macOS.zip) · [Windows x64 · EXE](https://github.com/Prikindel/SnowDay/releases/download/snow-1.0.0/SnowDaySnow.exe) · [Windows x64 · ZIP](https://github.com/Prikindel/SnowDay/releases/download/snow-1.0.0/SnowDaySnow-Windows-x64.zip) · [Контрольные суммы](https://github.com/Prikindel/SnowDay/releases/download/snow-1.0.0/SHA256SUMS.txt) · [Инструкция](snow-only/README.md)
+Выпуски для Windows без подписи Authenticode. Приложения для Mac подписаны локально без нотариального заверения Apple. Система может показать предупреждение при первом открытии.
 
 [Все выпуски на GitHub](https://github.com/Prikindel/SnowDay/releases) · [Правила подписи](SIGNING.md) · [Конфиденциальность](PRIVACY.md) · [Лицензия MIT](LICENSE)
-
-**В SnowDay 1.1.1 для Mac** густота снега меняется сразу, без перезапуска анимации. Исправление доступно в обеих сборках для Mac. Прежние ссылки на ZIP сохранены.
-
-У SnowDay 1.1.0 для Windows нет подписи Authenticode. Приложение для Mac подписано локально без нотариального заверения Apple. Система может показать предупреждение при первом открытии.
 
 ## Как запустить
 
@@ -35,6 +35,10 @@
 Открытие крышки, включение экрана и наступление полуночи сами по себе не запускают поздравление. Если компьютер остаётся включённым на ночь, на следующий день достаточно разблокировать его. При включённом автозапуске после поздравления или закрытия плеера SnowDay ждёт в меню у часов. «Выключить до завтра» пропускает остаток дня. Полный выход останавливает ожидание до следующего запуска приложения или входа в систему.
 
 Вручную запустить поздравление можно в любой день. В плеере выберите музыку и фразу или нажмите «Сегодня». Кнопка «Поздравление» скрывает плеер на время показа. Снежинки пропускают клики мыши. Повторное открытие приложения во время поздравления возвращает плеер.
+
+## Прилипание и таяние снежинок
+
+Отдельные снежинки замирают на 0,5–1 секунду, тают от краёв к центру и превращаются в капли. Капля стекает по стеклу 4–5 секунд. Чтобы оставить обычный снегопад, снимите галочку «Прилипание и таяние снежинок» под пунктом «Густота снега» в меню у часов. Приложение запомнит выбор.
 
 ## Только снег
 

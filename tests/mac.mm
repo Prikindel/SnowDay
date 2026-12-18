@@ -4,6 +4,7 @@
 #include <cassert>
 #include <set>
 #include "../src/snow.h"
+#import "melting-menu.h"
 
 static void checkAudio(NSData *bank) {
     for (Mode mode : {Music,Voice}) {
@@ -45,6 +46,7 @@ static void checkAudio(NSData *bank) {
     NSTimeInterval deadline = _finish;
     AVAudioPlayer *player = _player, *music = _backing;
     assert(panels.count);
+    checkMeltingMenu(self,_prefs,panels);
     for (int level : {0, 2, 1, 1, 0, 2}) {
         [self menuNeedsUpdate:menu];
         NSMenu *choices = [menu itemWithTitle:@"Густота снега"].submenu;
@@ -77,11 +79,12 @@ static void checkAudio(NSData *bank) {
 // No need to switch the user's desktop or capture the screen.
 - (void)checkOverlaySpace {
     _prefs = [[NSUserDefaults alloc] initWithSuiteName:[@"io.github.prikindel.DensityTests." stringByAppendingString:NSUUID.UUID.UUIDString]];
+    [_prefs registerDefaults:@{@"melting":@YES}];
     _onlySnow = YES;
     for (int pass=0; pass<2; ++pass) @autoreleasepool {
         NSMutableArray<SnowWindow *> *panels = [NSMutableArray array];
         for (NSScreen *screen in NSScreen.screens) {
-            SnowWindow *panel = [[SnowWindow alloc] initOnScreen:screen intensity:1 duration:0];
+            SnowWindow *panel = [[SnowWindow alloc] initOnScreen:screen intensity:1 duration:0 melting:YES];
             panel.contentView.layer.hidden = YES;
             [panel orderFrontRegardless];
             [panels addObject:panel];
@@ -114,7 +117,7 @@ static void checkAudio(NSData *bank) {
     _bank = bank;
     _mode = Idle;
     _prefs = [[NSUserDefaults alloc] initWithSuiteName:[@"io.github.prikindel.SnowDay.Tests." stringByAppendingString:NSUUID.UUID.UUIDString]];
-    [_prefs registerDefaults:@{@"volume":@0,@"music":@YES,@"voice":@YES}];
+    [_prefs registerDefaults:@{@"volume":@0,@"melting":@YES,@"music":@YES,@"voice":@YES}];
     assert([_prefs floatForKey:@"volume"] == 0);
     [self buildPanel];
     [self resetToday:nil];
@@ -197,7 +200,7 @@ static void checkAudio(NSData *bank) {
         puts("Bundled songs, voice, simultaneous playback, timers and original scores OK");
     }
     for (NSScreen *screen in NSScreen.screens) {
-        SnowWindow *snow = [[SnowWindow alloc] initOnScreen:screen intensity:1 duration:60];
+        SnowWindow *snow = [[SnowWindow alloc] initOnScreen:screen intensity:1 duration:60 melting:YES];
         assert(snow.ignoresMouseEvents && !snow.opaque && NSEqualRects(snow.frame,screen.frame));
         assert((snow.styleMask & NSWindowStyleMaskNonactivatingPanel) && !snow.hidesOnDeactivate);
         assert(!snow.canBecomeKeyWindow && !snow.canBecomeMainWindow);
@@ -334,7 +337,7 @@ static void checkAudio(NSData *bank) {
     _bank = bank;
     NSString *suite = [@"io.github.prikindel.SnowDay.SessionTests." stringByAppendingString:NSUUID.UUID.UUIDString];
     _prefs = [[NSUserDefaults alloc] initWithSuiteName:suite];
-    [_prefs registerDefaults:@{@"volume":@0,@"music":@NO,@"voice":@NO}];
+    [_prefs registerDefaults:@{@"volume":@0,@"melting":@YES,@"music":@NO,@"voice":@NO}];
     _date = {2026,12,30};
     _mode = Idle;
     _desktop = Arrival::Desktop::ready;

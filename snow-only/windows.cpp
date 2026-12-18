@@ -7,7 +7,7 @@ namespace {
 constexpr wchar_t title[] = L"SnowDay Snow";
 constexpr wchar_t hostClass[] = L"SnowDaySnow.Host.v1";
 enum { trayClick=WM_APP+1, showMenu, animate=1, checkDesktop, retryIcon };
-enum { pauseSnow=10, login, disable, level=20 };
+enum { pauseSnow=10, login, disable, toggleMelt, level=20 };
 
 int today() {
     SYSTEMTIME now{};
@@ -24,6 +24,7 @@ struct App {
     UINT taskbar=0;
     bool watching=false, inMenu=false, suspended=false;
     int intensity=1, pausedDay=0;
+    bool melting=true;
     ULONGLONG started=0;
 
     void error(const wchar_t* text) const {
@@ -81,6 +82,7 @@ struct App {
         if (plan==flakes::Launch::registerOnce) setLogin(true);
         else if (choice==flakes::fresh) write(L"Login",flakes::on);
         intensity=std::clamp(read(L"Intensity",1),0,2);
+        melting=read(L"Melting",1)!=0;
         pausedDay=read(L"PausedDay",0);
         refresh();
     }
@@ -110,7 +112,7 @@ struct App {
     }
     void tick() {
         float elapsed=float(GetTickCount64()-started)/1000.f;
-        for (auto& overlay:screens.all) overlay->update(elapsed,1.f);
+        for (auto& overlay:screens.all) overlay->update(elapsed,1.f,melting);
     }
     void menu() {
         if (inMenu) return;
@@ -122,6 +124,7 @@ struct App {
         const wchar_t* names[]={L"Лёгкий снег",L"Снегопад",L"Метель"};
         for (int i=0;i<3;i++) AppendMenuW(levels,MF_STRING|(i==intensity ? MF_CHECKED : 0),level+i,names[i]);
         AppendMenuW(root,MF_POPUP,reinterpret_cast<UINT_PTR>(levels),L"Густота снега");
+        AppendMenuW(root,MF_STRING|(melting ? MF_CHECKED : 0),toggleMelt,L"Прилипание и таяние снежинок");
         bool enabled=registered() && read(L"Login",flakes::off)==flakes::on;
         AppendMenuW(root,MF_STRING|(enabled ? MF_CHECKED : 0),login,L"Запускать при входе");
         AppendMenuW(root,MF_SEPARATOR,0,nullptr);
@@ -138,7 +141,10 @@ struct App {
             setLogin(false);
             PostMessageW(host,WM_CLOSE,0,0);
         } else if (cmd==login) setLogin(!enabled);
-        else if (cmd==pauseSnow) {
+        else if (cmd==toggleMelt) {
+            melting=!melting;
+            if (!write(L"Melting",melting)) error(L"Не удалось сохранить настройку таяния снежинок.");
+        } else if (cmd==pauseSnow) {
             pausedDay=pausedDay ? 0 : today();
             if (!write(L"PausedDay",pausedDay)) error(L"Не удалось сохранить паузу после перезапуска.");
             refresh();

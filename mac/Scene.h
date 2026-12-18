@@ -6,8 +6,9 @@
 
 @interface SnowWindow : NSPanel
 - (BOOL)matchesScreen:(NSScreen *)screen continuous:(BOOL)continuous;
+- (void)setMelting:(BOOL)enabled;
 - (void)setIntensity:(int)intensity;
-- (instancetype)initOnScreen:(NSScreen *)screen intensity:(int)intensity duration:(double)seconds;
+- (instancetype)initOnScreen:(NSScreen *)screen intensity:(int)intensity duration:(double)seconds melting:(BOOL)melting;
 @end
 
 @interface SnowOverlaySpace : NSObject
@@ -16,4 +17,4 @@
 @end
 
 NSArray<SnowWindow *> *syncSnowWindows(NSArray<SnowWindow *> *current, int density,
-                                       double seconds, BOOL show);
+                                       double seconds, BOOL melting, BOOL show);

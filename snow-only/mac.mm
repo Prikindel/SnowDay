@@ -55,7 +55,7 @@ BOOL registered(SMAppServiceStatus status) {
 }
 - (void)applicationDidFinishLaunching:(NSNotification *)note {
     _prefs = NSUserDefaults.standardUserDefaults;
-    [_prefs registerDefaults:@{@"density":@1}];
+    [_prefs registerDefaults:@{@"density":@1, @"melting":@YES}];
     const int choice = int([_prefs integerForKey:@"login"]);
     const auto status = SMAppService.mainAppService.status;
     auto plan = flakes::plan(loginLaunch(),choice,registered(status));
@@ -130,7 +130,7 @@ BOOL registered(SMAppServiceStatus status) {
         [self performSelector:@selector(refresh:) withObject:nil afterDelay:3];
         return;
     }
-    _windows = syncSnowWindows(_windows,self.density,0,YES);
+    _windows = syncSnowWindows(_windows,self.density,0,[_prefs boolForKey:@"melting"],YES);
     if (!_windows.count) _space = nil;
     else if (!_space) _space = [SnowOverlaySpace new];
     [self pin:nil];
@@ -158,6 +158,12 @@ BOOL registered(SMAppServiceStatus status) {
     [self setLogin:NO];
     [NSApp terminate:nil];
 }
+- (void)toggleMelting:(NSMenuItem *)item {
+    BOOL enabled = ![_prefs boolForKey:@"melting"];
+    [_prefs setBool:enabled forKey:@"melting"];
+    for (SnowWindow *window in _windows) [window setMelting:enabled];
+    item.state = enabled ? NSControlStateValueOn : NSControlStateValueOff;
+}
 - (void)menuNeedsUpdate:(NSMenu *)menu {
     [menu removeAllItems];
     [menu addItemWithTitle:@"SnowDay Snow" action:nil keyEquivalent:@""].enabled = NO;
@@ -173,6 +179,10 @@ BOOL registered(SMAppServiceStatus status) {
         item.tag = i;
         item.state = i == self.density ? NSControlStateValueOn : NSControlStateValueOff;
     }
+    NSMenuItem *melt = [menu addItemWithTitle:@"Прилипание и таяние снежинок"
+                                      action:@selector(toggleMelting:) keyEquivalent:@""];
+    melt.target = self;
+    melt.state = [_prefs boolForKey:@"melting"] ? NSControlStateValueOn : NSControlStateValueOff;
     auto status = SMAppService.mainAppService.status;
     BOOL approved = [_prefs integerForKey:@"login"] == flakes::on;
     BOOL pending = approved && status == SMAppServiceStatusRequiresApproval;
@@ -185,6 +195,7 @@ BOOL registered(SMAppServiceStatus status) {
 }
 @end
 
+#ifndef SNOWDAY_TESTING
 int main() {
     @autoreleasepool {
         NSApplication *app = NSApplication.sharedApplication;
@@ -194,3 +205,4 @@ int main() {
     }
     return 0;
 }
+#endif

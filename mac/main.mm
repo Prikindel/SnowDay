@@ -80,7 +80,7 @@ BOOL loginLaunch() {
     BOOL atLogin = loginLaunch();
     _mode = Idle;
     _prefs = NSUserDefaults.standardUserDefaults;
-    [_prefs registerDefaults:@{@"volume":@.55, @"music":@YES, @"voice":@YES, @"density":@1}];
+    [_prefs registerDefaults:@{@"volume":@.55, @"music":@YES, @"voice":@YES, @"density":@1, @"melting":@YES}];
     NSURL *url = [NSBundle.mainBundle URLForResource:@"voice" withExtension:@"bin"];
     if (url) _bank = [NSData dataWithContentsOfURL:url options:NSDataReadingMappedIfSafe error:nil];
     if (!_bank) {
@@ -584,9 +584,9 @@ BOOL loginLaunch() {
     if (!_onlySnow && left <= 0) { [self clearSnow]; return; }
     int density = std::clamp(int([_prefs integerForKey:@"density"]),0,2);
 #ifdef SNOWDAY_TESTING
-    _overlays = syncSnowWindows(_overlays,density,left,NO);
+    _overlays = syncSnowWindows(_overlays,density,left,[_prefs boolForKey:@"melting"],NO);
 #else
-    _overlays = syncSnowWindows(_overlays,density,left,YES);
+    _overlays = syncSnowWindows(_overlays,density,left,[_prefs boolForKey:@"melting"],YES);
     if (!_overlays.count) _snowSpace = nil;
     else if (!_snowSpace) _snowSpace = [SnowOverlaySpace new];
     [self maintainSnowSpace:nil];
@@ -681,6 +681,12 @@ BOOL loginLaunch() {
     [_prefs removePersistentDomainForName:NSBundle.mainBundle.bundleIdentifier];
     [NSApp terminate:nil];
 }
+- (void)toggleMelting:(NSMenuItem *)item {
+    BOOL enabled = ![_prefs boolForKey:@"melting"];
+    [_prefs setBool:enabled forKey:@"melting"];
+    for (SnowWindow *window in _overlays) [window setMelting:enabled];
+    item.state = enabled ? NSControlStateValueOn : NSControlStateValueOff;
+}
 - (void)menuNeedsUpdate:(NSMenu *)menu {
     [menu removeAllItems];
     menuAction(menu,_onlySnow ? @"Выключить снежинки" : @"Включить снежинки без звука",self,@selector(toggleSnow:));
@@ -705,6 +711,10 @@ BOOL loginLaunch() {
         choice.tag = i++;
         choice.state = choice.tag == [_prefs integerForKey:@"density"];
     }
+    NSMenuItem *melt = [menu addItemWithTitle:@"Прилипание и таяние снежинок"
+                                      action:@selector(toggleMelting:) keyEquivalent:@""];
+    melt.target = self;
+    melt.state = [_prefs boolForKey:@"melting"] ? NSControlStateValueOn : NSControlStateValueOff;
     [menu addItem:NSMenuItem.separatorItem];
     SMAppServiceStatus login = SMAppService.mainAppService.status;
     NSMenuItem *item = menuAction(menu,login==SMAppServiceStatusRequiresApproval ?
